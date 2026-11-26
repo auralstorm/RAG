@@ -1,16 +1,18 @@
 import { Alert, Button } from 'antd';
 import { Link, Navigate } from 'react-router';
 
-import { useLogin } from '@chat/modules/auth';
-import type { LoginAction } from '@chat/modules/auth';
 import {
-  AccessScreen,
   SessionBoundary,
   SessionLogoutButton,
-  useSessionState,
   useSessionActions,
-  CredentialForm,
-} from '@enterprise-rag/ui';
+  useSessionState,
+} from '@chat/app/session';
+import { useLogin } from '@chat/modules/auth';
+import type { LoginAction } from '@chat/modules/auth';
+import { AccessScreen } from '@enterprise-rag/ui';
+
+
+import { ChatLoginForm } from './components/ChatLoginForm';
 
 interface LoginPageProps {
   readonly onLogin?: LoginAction;
@@ -57,7 +59,7 @@ export function LoginPage({ onLogin }: LoginPageProps) {
         />
       ) : null}
       {hasPasswordLogin ? (
-        <CredentialForm
+        <ChatLoginForm
           accountLabel={actions.mode === 'local' ? '测试账号' : '平台账号'}
           onLogin={actions.login}
         />

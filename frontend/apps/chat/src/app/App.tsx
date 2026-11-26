@@ -3,9 +3,9 @@ import type { DataRouter } from 'react-router';
 
 import { UNCONNECTED_SESSION } from '@enterprise-rag/shared';
 import type { SessionState, SessionActions } from '@enterprise-rag/shared';
-import { SessionProvider } from '@enterprise-rag/ui';
 
 import { AppProviders } from './AppProviders';
+import { SessionProvider } from './session';
 
 export function App({
   router,

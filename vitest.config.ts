@@ -6,14 +6,26 @@ import { defineConfig } from 'vitest/config';
 export default defineConfig({
   plugins: [react()],
   resolve: {
-    alias: {
-      '@admin': fileURLToPath(
-        new URL('./frontend/apps/admin/src', import.meta.url),
-      ),
-      '@chat': fileURLToPath(
-        new URL('./frontend/apps/chat/src', import.meta.url),
-      ),
-    },
+    alias: [
+      {
+        find: /^@admin\/(.*)$/,
+        replacement: fileURLToPath(
+          new URL('./frontend/apps/admin/src/$1', import.meta.url),
+        ),
+      },
+      {
+        find: /^@chat\/(.*)$/,
+        replacement: fileURLToPath(
+          new URL('./frontend/apps/chat/src/$1', import.meta.url),
+        ),
+      },
+      {
+        find: /^@enterprise-rag\/(.+)$/,
+        replacement: fileURLToPath(
+          new URL('./frontend/packages/$1/src', import.meta.url),
+        ),
+      },
+    ],
   },
   test: {
     include: ['frontend/**/*.test.{ts,tsx}'],

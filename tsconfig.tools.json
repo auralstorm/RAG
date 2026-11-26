@@ -4,7 +4,8 @@
     "types": ["node", "vite/client"],
     "paths": {
       "@admin/*": ["./frontend/apps/admin/src/*"],
-      "@chat/*": ["./frontend/apps/chat/src/*"]
+      "@chat/*": ["./frontend/apps/chat/src/*"],
+      "@enterprise-rag/*": ["./frontend/packages/*/src"]
     }
   },
   "include": [

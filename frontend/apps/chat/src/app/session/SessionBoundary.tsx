@@ -1,48 +1,15 @@
 import { Spin } from 'antd';
-import { createContext, useContext } from 'react';
 import type { ReactNode } from 'react';
 
-import { UNCONNECTED_SESSION } from '@enterprise-rag/shared';
-import type { SessionState, SessionActions } from '@enterprise-rag/shared';
+import { AccessScreen } from '@enterprise-rag/ui';
 
-import { AccessScreen } from './AccessScreen';
-
-const SessionContext = createContext<SessionState>(UNCONNECTED_SESSION);
-const SessionActionsContext = createContext<SessionActions>({
-  mode: 'unavailable',
-});
+import { useSessionState } from './session-context';
 
 export interface SessionStatusProps {
   readonly kind: 'checking' | 'error' | 'forbidden';
   readonly title: string;
   readonly description: string;
   readonly children: ReactNode;
-}
-
-export function SessionProvider({
-  state,
-  children,
-  actions,
-}: {
-  readonly state: SessionState;
-  readonly children: ReactNode;
-  readonly actions?: SessionActions | undefined;
-}) {
-  return (
-    <SessionActionsContext.Provider value={actions ?? { mode: 'unavailable' }}>
-      <SessionContext.Provider value={state}>
-        {children}
-      </SessionContext.Provider>
-    </SessionActionsContext.Provider>
-  );
-}
-
-export function useSessionState() {
-  return useContext(SessionContext);
-}
-
-export function useSessionActions() {
-  return useContext(SessionActionsContext);
 }
 
 export function SessionBoundary({

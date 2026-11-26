@@ -3,7 +3,7 @@ import { Alert, Button, Drawer, theme } from 'antd';
 import { useState } from 'react';
 import type { CSSProperties } from 'react';
 
-import { SessionLogoutButton } from '@enterprise-rag/ui';
+import { SessionLogoutButton } from '@chat/app/session';
 
 import type { ChatReplySource } from './chat.types';
 import { ChatComposer } from './components/ChatComposer';

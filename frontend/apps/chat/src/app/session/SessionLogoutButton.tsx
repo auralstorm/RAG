@@ -1,6 +1,6 @@
 import { Button } from 'antd';
 
-import { useSessionActions, useSessionState } from './SessionBoundary';
+import { useSessionActions, useSessionState } from './session-context';
 
 export function SessionLogoutButton() {
   const actions = useSessionActions();

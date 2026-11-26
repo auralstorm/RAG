@@ -3,8 +3,8 @@ import { MemoryRouter } from 'react-router';
 import { describe, expect, it, vi } from 'vitest';
 
 import { AppProviders as ChatProviders } from '@chat/app/AppProviders';
+import { SessionProvider } from '@chat/app/session';
 import { LoginPage as ChatLoginPage } from '@chat/pages/auth/LoginPage';
-import { SessionProvider } from '@enterprise-rag/ui';
 
 describe('login forms', () => {
   // TODO(R2): Admin 接入统一 Auth 与平台登录页后恢复本用例；旧 Admin 登录表单测试随模板替换失效。

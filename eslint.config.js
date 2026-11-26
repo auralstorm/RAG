@@ -88,4 +88,32 @@ export default defineConfig([
       ]),
     },
   },
+  {
+    // Presentational package must not pull in auth, transport, or contract logic.
+    files: ['frontend/packages/ui/**/*.{ts,tsx}'],
+    rules: {
+      'no-restricted-imports': forbidImports([
+        '@enterprise-rag/auth(/.*)?',
+        '@enterprise-rag/http(/.*)?',
+        '@enterprise-rag/api-client(/.*)?',
+        '@enterprise-rag/api-contracts(/.*)?',
+        '@enterprise-rag/shared(/.*)?',
+      ]),
+    },
+  },
+  {
+    // Low-level packages must not depend on upper layers (guards against cycles).
+    files: [
+      'frontend/packages/http/**/*.{ts,tsx}',
+      'frontend/packages/api-contracts/**/*.{ts,tsx}',
+      'frontend/packages/shared/**/*.{ts,tsx}',
+    ],
+    rules: {
+      'no-restricted-imports': forbidImports([
+        '@enterprise-rag/auth(/.*)?',
+        '@enterprise-rag/ui(/.*)?',
+        '@enterprise-rag/api-client(/.*)?',
+      ]),
+    },
+  },
 ]);
