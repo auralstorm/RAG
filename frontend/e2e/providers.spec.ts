@@ -1,9 +1,5 @@
 import { expect, test } from '@playwright/test';
 
-// TODO(R2/R3): 旧 Admin 供应商 CRUD 页面用例。新 Admin 模板无对应业务页面，待 Provider 管理界面随
-// 真实业务落地后按新实现重写。
-test.skip(true, 'Admin 供应商管理页面未落地，旧 e2e 用例待 R2/R3 重写');
-
 test('Provider management handles CRUD, masked credentials, failures and responsive layouts', async ({
   browser,
 }, testInfo) => {
@@ -18,29 +14,30 @@ test('Provider management handles CRUD, masked credentials, failures and respons
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   try {
-    await page.goto('/login');
-    await page.getByLabel('管理员账号', { exact: true }).fill('fixture');
-    await page
-      .getByLabel('密码', { exact: true })
-      .fill('synthetic-private-password-1234');
-    await page.getByRole('button', { name: '登录', exact: true }).click();
-    await page.getByRole('link', { name: '模型供应商', exact: true }).click();
-    await expect(
-      page.getByRole('heading', { name: '模型供应商', exact: true }),
-    ).toBeVisible();
-    await expect(page.getByText('暂无供应商配置。')).toBeVisible();
+    const login = await page.request.post('/backend/api/v1/auth/admin/login', {
+      headers: { Origin: origin },
+      data: {
+        username: 'fixture',
+        password: 'synthetic-private-password-1234',
+      },
+    });
+    expect(login.status()).toBe(200);
+    await page.goto('/admin/providers');
     await page.getByRole('button', { name: '新建供应商', exact: true }).click();
     const dialog = page.getByRole('dialog');
     await dialog
       .getByLabel('供应商名称', { exact: true })
       .fill('浏览器合成供应商');
-    await dialog
-      .getByLabel('供应商类型', { exact: true })
-      .fill('openai_compatible');
+    await expect(
+      dialog.getByLabel('请求超时（秒）', { exact: true }),
+    ).toHaveValue('60');
     await dialog
       .getByLabel('服务地址', { exact: true })
       .fill('https://api.example.com/v1');
     await dialog.getByLabel('请求超时（秒）', { exact: true }).fill('45');
+    await expect(dialog.getByLabel('HTTP(S) 代理地址')).toBeHidden();
+    await dialog.getByText('高级配置', { exact: true }).click();
+    await expect(dialog.getByLabel('HTTP(S) 代理地址')).toBeVisible();
     await dialog
       .getByLabel('API Key', { exact: true })
       .fill('synthetic-browser-provider-key');
@@ -52,13 +49,16 @@ test('Provider management handles CRUD, masked credentials, failures and respons
     await expect(dialog.getByText('请确认后再保存。')).toBeVisible();
     await dialog
       .getByRole('checkbox', {
-        name: '我确认保存此配置，后续调用将使用新的配置。',
+        name: '确认保存此配置并应用。',
       })
       .check();
     await dialog.getByRole('button', { name: '确认保存', exact: true }).click();
     await expect(dialog).not.toBeVisible();
     const row = page.getByRole('row').filter({ hasText: '浏览器合成供应商' });
     await expect(row).toBeVisible();
+    await expect(
+      row.getByText('openai_compatible', { exact: true }),
+    ).toBeVisible();
     await expect(row.getByText('已配置', { exact: true })).toHaveCount(2);
     await expect(row.getByText('45', { exact: true })).toBeVisible();
     expect(await page.content()).not.toContain(
@@ -136,15 +136,31 @@ test('Provider management handles CRUD, masked credentials, failures and respons
     await expect(
       dialog.getByLabel('HTTP(S) 代理地址', { exact: true }),
     ).toHaveValue('');
+    await dialog.getByText('高级配置', { exact: true }).click();
     await dialog.getByLabel('备注', { exact: true }).fill('备注已更新');
     await dialog
       .getByRole('checkbox', {
-        name: '我确认保存此配置，后续调用将使用新的配置。',
+        name: '确认保存此配置并应用。',
       })
       .check();
     await dialog.getByRole('button', { name: '确认保存', exact: true }).click();
     await expect(dialog).not.toBeVisible();
     await expect(row.getByText('备注已更新', { exact: true })).toBeVisible();
+    await expect(row.getByText('已配置', { exact: true })).toHaveCount(2);
+    await row.getByRole('button', { name: /编\s*辑/, exact: true }).click();
+    await dialog.getByText('高级配置', { exact: true }).click();
+    await dialog
+      .getByRole('checkbox', {
+        name: '移除当前代理（请勿同时填写新代理）',
+      })
+      .check();
+    await dialog
+      .getByRole('checkbox', { name: '确认保存此配置并应用。' })
+      .check();
+    await dialog.getByRole('button', { name: '确认保存', exact: true }).click();
+    await expect(dialog).not.toBeVisible();
+    await expect(row.getByText('已配置', { exact: true })).toHaveCount(1);
+    await expect(row.getByText('未配置', { exact: true })).toBeVisible();
     await row.getByRole('button', { name: /停\s*用/, exact: true }).click();
     await page.getByRole('button', { name: /确\s*认/, exact: true }).click();
     await expect(
@@ -155,17 +171,16 @@ test('Provider management handles CRUD, masked credentials, failures and respons
       route.fulfill({ status: 503, json: {} }),
     );
     await page.getByRole('button', { name: /查\s*询/, exact: true }).click();
-    await expect(page.getByText('供应商列表暂时无法加载。')).toBeVisible();
+    await expect(page.getByText('列表加载失败。')).toBeVisible();
     await expect(row).toHaveCount(0);
     await page.unroute('**/api/v1/admin/providers?**');
-    await page.getByRole('button', { name: /重\s*试/, exact: true }).click();
+    await page.reload();
     await expect(row).toBeVisible();
     await row.getByRole('button', { name: /删\s*除/, exact: true }).click();
     await page
       .getByRole('tooltip')
       .getByRole('button', { name: /删\s*除/, exact: true })
       .click();
-    await expect(page.getByText('供应商已删除。')).toBeVisible();
     await expect(row).toHaveCount(0);
     expect(errors).toEqual([]);
   } finally {
