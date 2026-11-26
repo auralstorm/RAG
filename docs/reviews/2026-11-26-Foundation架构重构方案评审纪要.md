@@ -136,10 +136,21 @@
 - ESLint 补包间分层规则：ui 禁引 auth/http/api-client/contracts/shared；http/contracts/shared 禁引 auth/ui/api-client，防止循环依赖。
 - 验证：全量 typecheck、116 passed / 3 skipped、lint、chat/admin build 通过。
 
+### R4 Event + 工程质量（工程约束部分完成，`21b0ac9`）
+
+- 架构约束固化到 ESLint：ARC-001/002 chat 与 admin 互禁、ARC-003 公共包禁引 apps、ARC-004 app 禁跨包引用 `packages/*/src`；本轮补 ARC-005（http 传输层禁 React/router/antd/axios）与 ARC-007（auth 层禁 UI、路由、axios 及上层包间）。
+- 修复两类既有规则失效：`no-restricted-imports` 原正则/brace 写法不被 minimatch 识别，改为 `paths` 精确匹配 + `patterns` glob 子路径；flat config 同名规则后者覆盖前者，合并同文件禁止项，避免 http 包间禁止项被框架隔离规则覆盖。探针验证 react、axios、上层包间导入均被实际拦截。
+- ARC-011 核对：包间与外部依赖声明与 `package.json` 一致；vitest 作为测试工具由根统一提供。ARC-012 核对：包间 DAG 无环（contracts/shared → http → auth/api-client，ui 独立），ESLint 分层规则兜底。
+- **Event client 暂缓建设**：后端当前无 SSE/流式推送端点，前端无 EventSource 消费，chat 流式为本地 mock async generator；按克制原则不提前建空包。待 Agent 流式响应、任务/ ingestion 进度、审批通知等真实消费面出现后，再建 SSE 连接生命周期、重连、订阅取消、事件顺序与去重能力。
+- 验证：全量 typecheck、116 passed / 3 skipped、lint、chat/admin build 通过。
+
 ### 遗留
 
 - http 包传输行为由 auth/api-client 入口测试间接覆盖；独立 http 单测待后续补。
-- Admin 登录页与统一认证状态接入待业务重建：模板未接后端，本轮不提前实现；模板自带 axios 待业务页面落地后删除。
+- Admin 登录页与统一认证状态接入待业务重建：模板未接后端，本轮不提前实现；模板自带 axios、mock 与 Demo services 待业务页面落地后清理。
 - 被 skip 的 Admin 单测与 e2e 覆盖，需在新实现落地后重写，不是恢复旧导入。
 - api-client 过渡壳内的 Providers CRUD 与无消费方 DTO，待 Admin 业务接口落地后归入对应服务层，再决定是否退役旧包。
-- `frontend/_backup/admin-2026-11-26/`（44 文件）为替换前旧 admin 源码快照，现存代码/配置/脚本无引用，vitest 已排除，待 R4 工程边界 `git rm`。
+- `frontend/_backup/admin-2026-11-26/`（44 文件）为替换前旧 admin 源码快照，现存代码/配置/脚本无引用，vitest 已排除，待后续工程边界清理时 `git rm`。
+- `format:check` 现存 26 文件格式告警，多为 admin 模板带入；本轮未做大范围格式化，随模板遗留清理一并处理。
+- 包间循环依赖目前由人工 DAG 核对 + ESLint 分层兜底，未引入 dependency-cruiser；如包间数量增长可再评估 CI 架构检查。
+- event-client 待真实事件消费面（Agent 流式、任务/ingestion 进度、审批通知）出现后再建，不在本轮提前落空接口。
