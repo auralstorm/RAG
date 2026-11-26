@@ -1,15 +1,11 @@
 import { lazy, Suspense, type ReactNode } from 'react';
-import {
-  createBrowserRouter,
-  Navigate,
-  type RouteObject,
-} from 'react-router';
+import { createBrowserRouter, Navigate, type RouteObject } from 'react-router';
 
 import { routes, type AppRouteMeta } from './meta';
+import { RequireSession } from './RouteBoundary';
 
 import AppLayout from '@/layouts/AppLayout';
 import Loading from '@/loading';
-
 
 function renderElement(meta: AppRouteMeta): ReactNode {
   if (meta.redirect) {
@@ -49,7 +45,12 @@ const { bare, layout } = splitTopLevel(routes);
 export const router = createBrowserRouter([
   ...toRoutes(bare),
   {
-    element: <AppLayout />,
-    children: toRoutes(layout),
+    element: <RequireSession />,
+    children: [
+      {
+        element: <AppLayout />,
+        children: toRoutes(layout),
+      },
+    ],
   },
 ]);

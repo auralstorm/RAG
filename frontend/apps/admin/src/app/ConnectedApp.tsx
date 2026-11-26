@@ -1,0 +1,40 @@
+import { useEffect, useSyncExternalStore } from 'react';
+import type { DataRouter } from 'react-router';
+
+import { createSessionStore } from '@enterprise-rag/auth';
+
+import { App } from './App';
+
+import { apiClient } from '@/api/apiClient';
+
+const sessionStore = createSessionStore(apiClient, 'admin');
+
+export function ConnectedApp({ router }: { readonly router: DataRouter }) {
+  const snapshot = useSyncExternalStore(
+    sessionStore.subscribe,
+    sessionStore.getSnapshot,
+  );
+  useEffect(() => {
+    const stop = sessionStore.start();
+    const restore = () => {
+      void sessionStore.restore(true);
+    };
+    window.addEventListener('focus', restore);
+    return () => {
+      window.removeEventListener('focus', restore);
+      stop();
+    };
+  }, []);
+  return (
+    <App
+      router={router}
+      session={snapshot.state}
+      actions={{
+        mode: snapshot.mode,
+        ...(snapshot.mode === 'local'
+          ? { login: sessionStore.login, logout: sessionStore.logout }
+          : {}),
+      }}
+    />
+  );
+}

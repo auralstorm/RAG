@@ -3,14 +3,27 @@ import { App as AntdApp, ConfigProvider } from 'antd';
 import zhCN from 'antd/locale/zh_CN';
 import { HelmetProvider } from 'react-helmet-async';
 import { RouterProvider } from 'react-router';
+import type { DataRouter } from 'react-router';
+
+import { UNCONNECTED_SESSION } from '@enterprise-rag/shared';
+import type { SessionActions, SessionState } from '@enterprise-rag/shared';
+
+import { SessionProvider } from './session';
 
 import { ErrorBoundary, OfflineBanner } from '@/components';
 import useGlobalStyles from '@/global.style';
-import { router } from '@/routes';
 
 const queryClient = new QueryClient();
 
-export function Root() {
+export function App({
+  router,
+  session = UNCONNECTED_SESSION,
+  actions,
+}: {
+  readonly router: DataRouter;
+  readonly session?: SessionState;
+  readonly actions?: SessionActions;
+}) {
   useGlobalStyles();
 
   return (
@@ -27,7 +40,9 @@ export function Root() {
           <ErrorBoundary>
             <OfflineBanner />
             <QueryClientProvider client={queryClient}>
-              <RouterProvider router={router} />
+              <SessionProvider state={session} actions={actions}>
+                <RouterProvider router={router} />
+              </SessionProvider>
             </QueryClientProvider>
           </ErrorBoundary>
         </HelmetProvider>

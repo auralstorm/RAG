@@ -4,7 +4,7 @@ export interface AppRouteMeta {
   path: string;
   name?: string;
   icon?: string;
-  /** 权限标识，对应 access() 返回的 key */
+  /** 权限标识，待管理端业务权限码落地后按会话 permissionCodes 过滤 */
   access?: string;
   /** false = 不套 ProLayout（对齐原 Umi 路由配置 layout: false） */
   layout?: boolean;
@@ -28,7 +28,7 @@ export const routes: AppRouteMeta[] = [
       {
         path: '/user/login',
         name: 'login',
-        lazy: () => import('@/pages/user/login'),
+        lazy: () => import('@/pages/auth/LoginPage'),
       },
     ],
   },

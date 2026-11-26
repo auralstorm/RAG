@@ -1,39 +1,21 @@
 import { ProLayout, SettingDrawer } from '@ant-design/pro-components';
 import type React from 'react';
-import { useEffect, useMemo } from 'react';
-import { Link, Outlet, useLocation, useNavigate } from 'react-router';
+import { useMemo } from 'react';
+import { Link, Outlet, useLocation } from 'react-router';
 
-import access from '@/access';
 import { AvatarDropdown, DocLink, Footer, VersionDropdown } from '@/components';
 import { buildMenuData } from '@/routes/menuData';
 import { routes } from '@/routes/meta';
 import { useInitialStateStore } from '@/stores/initialState';
 
-const loginPath = '/user/login';
-
 const AppLayout: React.FC = () => {
   const location = useLocation();
-  const navigate = useNavigate();
 
   const settings = useInitialStateStore((s) => s.settings);
-  const currentUser = useInitialStateStore((s) => s.currentUser);
   const settingDrawerOpen = useInitialStateStore((s) => s.settingDrawerOpen);
   const setInitialState = useInitialStateStore((s) => s.setInitialState);
 
-  // 鉴权守卫：未登录访问受保护页面时跳转登录页并携带 redirect
-  useEffect(() => {
-    if (!currentUser && location.pathname !== loginPath) {
-      const redirect = encodeURIComponent(
-        location.pathname + location.search + location.hash,
-      );
-      navigate(`${loginPath}?redirect=${redirect}`, { replace: true });
-    }
-  }, [currentUser, location, navigate]);
-
-  const menuData = useMemo(() => {
-    const accessMap = access({ currentUser }) as Record<string, boolean>;
-    return buildMenuData(routes, accessMap);
-  }, [currentUser]);
+  const menuData = useMemo(() => buildMenuData(routes, {}), []);
 
   const logo = (settings as { logo?: string }).logo;
 
@@ -47,10 +29,12 @@ const AppLayout: React.FC = () => {
       menuItemRender={(item, dom) =>
         item.path ? <Link to={item.path}>{dom}</Link> : dom
       }
-      actionsRender={() => [<DocLink key="doc" />, <VersionDropdown key="version" />]}
+      actionsRender={() => [
+        <DocLink key="doc" />,
+        <VersionDropdown key="version" />,
+      ]}
       avatarProps={{
-        src: currentUser?.avatar,
-        title: 'ProUser',
+        title: '管理台用户',
         render: (_, avatarChildren) => (
           <AvatarDropdown>{avatarChildren}</AvatarDropdown>
         ),

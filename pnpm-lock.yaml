@@ -92,6 +92,15 @@ importers:
       '@ant-design/x-markdown':
         specifier: 2.9.0
         version: 2.9.0(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      '@enterprise-rag/auth':
+        specifier: workspace:*
+        version: link:../../packages/auth
+      '@enterprise-rag/shared':
+        specifier: workspace:*
+        version: link:../../packages/shared
+      '@enterprise-rag/ui':
+        specifier: workspace:*
+        version: link:../../packages/ui
       '@tanstack/react-query':
         specifier: 5.104.5
         version: 5.104.5(@types/react@19.3.0)(react@19.3.1)
