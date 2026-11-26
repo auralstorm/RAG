@@ -14,6 +14,7 @@
     "@ant-design/x": "2.10.0",
     "@ant-design/x-markdown": "2.10.0",
     "@enterprise-rag/auth": "workspace:*",
+    "@enterprise-rag/http": "workspace:*",
     "@enterprise-rag/shared": "workspace:*",
     "@enterprise-rag/ui": "workspace:*",
     "antd": "6.7.2",

@@ -89,7 +89,7 @@ describe('login forms', () => {
       </MemoryRouter>,
     );
     fireEvent.click(screen.getByRole('button', { name: '使用企业账号登录' }));
-    await screen.findByText('暂时无法登录，请重试或联系管理员。');
+    await screen.findByText('暂时无法登录，请稍后重试或联系管理员。');
     expect(
       screen.queryByText('private-provider-error'),
     ).not.toBeInTheDocument();

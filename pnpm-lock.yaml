@@ -177,6 +177,9 @@ importers:
       '@enterprise-rag/auth':
         specifier: workspace:*
         version: link:../../packages/auth
+      '@enterprise-rag/http':
+        specifier: workspace:*
+        version: link:../../packages/http
       '@enterprise-rag/shared':
         specifier: workspace:*
         version: link:../../packages/shared
