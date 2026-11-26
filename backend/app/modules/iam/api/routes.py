@@ -7,6 +7,7 @@ from typing import Literal, TypeVar
 from fastapi import APIRouter, HTTPException, Request, Response
 
 from app.api.audit_context import audit_context
+from app.api.errors import error_response, request_context
 from app.modules.iam.api.schemas import AuthConfiguration, AuthSessionResponse, CsrfResponse, LoginCredentials
 from app.modules.iam.api.security import guard_origin as enforce_origin
 from app.modules.iam.application.login import LoginService
@@ -89,7 +90,7 @@ def create_auth_router(
     @router.post("/{application}/login")
     async def login(
         application: Application, payload: LoginCredentials, request: Request, response: Response
-    ) -> AuthSessionResponse:
+    ) -> Response | AuthSessionResponse:
         context = audit_context(request)
         try:
             guard_origin(request, application, mutation=True)
@@ -97,8 +98,8 @@ def create_auth_router(
             if service is not None:
                 await invoke(lambda: current_service().denied_login(context))
             raise
-        issue = await invoke(
-            lambda: current_login().login(
+        try:
+            issue = await current_login().login(
                 application,
                 PasswordCredentials(payload.username, payload.password.get_secret_value()),
                 client_key=request.client.host if request.client else "unknown",
@@ -106,7 +107,17 @@ def create_auth_router(
                 trace_id=context.trace_id,
                 ip_address=context.ip_address,
             )
-        )
+        except AuthenticationThrottled as error:
+            raise HTTPException(429, headers={"Retry-After": "60"}) from error
+        except AuthenticationUnavailable as error:
+            raise HTTPException(503) from error
+        except AuthenticationDenied:
+            return error_response(
+                request_context(request),
+                401,
+                code="INVALID_CREDENTIALS",
+                message="账号或密码不正确，请检查后重试。",
+            )
         return public_session(issue, response, set_credentials=True)
 
     @router.get("/{application}/me")

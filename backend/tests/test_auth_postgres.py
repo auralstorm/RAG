@@ -492,3 +492,18 @@ def test_refresh_waiting_for_a_row_lock_cannot_extend_an_expired_session(auth: A
             assert entered.wait(2)
             time.sleep(1.3)
         assert attempt.result(timeout=5) == 401
+
+
+def test_login_wrong_credentials_return_specific_401_without_echoing_password(
+    auth: AuthFixture,
+) -> None:
+    response = auth.client.post(
+        "/api/v1/auth/chat/login",
+        headers={"Origin": ORIGINS["chat"]},
+        json={"username": "fixture", "password": "wrong-password-value"},
+    )
+    assert response.status_code == 401
+    error = response.json()["error"]
+    assert error["code"] == "INVALID_CREDENTIALS"
+    assert error["message"] == "账号或密码不正确，请检查后重试。"
+    assert "wrong-password-value" not in response.text

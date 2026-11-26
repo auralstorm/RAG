@@ -43,13 +43,15 @@ def error_response(
     *,
     details: dict[str, JsonValue] | None = None,
     headers: dict[str, str] | None = None,
+    code: str | None = None,
+    message: str | None = None,
 ) -> JSONResponse:
     """Build a safe error; retryability does not authorize automatic replay of writes."""
     definition = HTTP_ERRORS.get(status_code, HttpErrorDefinition("HTTP_ERROR", "请求无法完成"))
     envelope = ApiErrorEnvelope(
         error=ApiError(
-            code=definition.code,
-            message=definition.message,
+            code=code or definition.code,
+            message=message or definition.message,
             request_id=context.request_id,
             retryable=definition.retryable,
             details=details or {},
