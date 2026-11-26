@@ -157,12 +157,20 @@
 - 新增 admin `api/apiClient.ts`（`createAuthApi`，application=admin）与私有会话容器 `app/session/`（context、Provider、Boundary、LogoutButton），平行 Chat 结构、不进 ui 包；`ConnectedApp` 接 `createSessionStore(apiClient, 'admin')`，订阅启动、恢复与窗口焦点复查。
 - `RequireSession` 路由守卫替换模板 currentUser 守卫；新登录页 `pages/auth/LoginPage` 接 `actions.login`，按 local/platform/unavailable 渲染账号密码表单或提示；AppLayout 与头像下拉接入会话登出，移除模板 outLogin/currentUser 判空。
 - 移除被替代的 Root 聚合与模板旧登录页（手机验证码、第三方图标、fake captcha、模板 i18n 登录流）；admin package 声明 auth/shared/ui workspace 依赖，补 `.env.example`。
-- 限制：后端当前未运行，未做真实登录/刷新/登出/过期撤权联调；Admin 业务页（仪表盘/Provider/KB/审计/角色）尚未重建，守卫暂包裹模板示例页；菜单权限码过滤待真实权限码落地后接入。
+- 限制：Admin 业务页（仪表盘/Provider/KB/审计/角色）尚未重建，守卫暂包裹模板示例页；菜单权限码过滤待真实权限码落地后接入；过期撤权与 403 分流尚无受限角色样本验证。
 - 验证：全量 typecheck、lint、chat/admin build 通过；vitest 94 passed / 3 skipped，Admin 认证/权限用例仍 skip，待联调与业务重建后重写。
+
+### Admin 真实后端联调（已完成，2026-11-26）
+
+- 环境：仅起 Postgres 容器（127.0.0.1:15432）、FastAPI uvicorn（127.0.0.1:8000）与 Admin dev（127.0.0.1:5174）；redis/rabbitmq/elasticsearch/rustfs/phoenix 未起，依赖探针 available=false 属预期，不影响认证与授权链路。
+- 后端 API（脚本直连）：`config` 200 返回 `mode=local`；`login` 200 下发 `er_admin_access`/`er_admin_refresh` HttpOnly Cookie；`me` 200；`authorization/me` 200 返回 SUPER_ADMIN 角色与权限码；`logout` 204 清除 Cookie；登出后 `me` 401；错误密码 401；登录/刷新/登出等 mutation 端点校验白名单 Origin。
+- 浏览器真实链路：登录页按 local 身份源渲染提示与账号密码表单；提交真实凭据后 `login` 200 → `capabilities` 200，守卫放行进入 `/welcome` 布局；刷新页面经 `config/me/capabilities` 200 由 Cookie 恢复会话并停留 `/welcome`；头像下拉退出登录 → `logout` 204 → 跳转 `/user/login`；登出后匿名访问 `/welcome` 被守卫重定向回登录页。
+- 未覆盖：access token 临期后后台自动 refresh 续期的完整浏览器长链路（日志观测到一轮 csrf→refresh 200 续期）；403 forbidden 分流（现有测试账号为 SUPER_ADMIN，无受限角色样本）；受保护真实业务页与菜单权限码过滤。
+- 环境事项：`uv.lock` 过期，本轮以 `uv run` 绕过 `--locked` 启动后端，未同步锁文件，待后端环境事项统一 `uv lock`。
 
 ### 遗留
 
-- Admin 认证接线骨架已落地（`41a5092`）；真实登录/刷新/登出/过期撤权联调待后端启动后补，受保护业务页与菜单权限码过滤待 Admin 业务重建后接入。
+- Admin 认证接线骨架已落地（`41a5092`）；登录、登出、会话恢复、匿名拦截已接本地后端联调通过；过期撤权自动续期长链路、403 受限分流、受保护真实业务页与菜单权限码过滤待后续补。
 - 模板遗留认证残留待清理：`access.ts` 模板权限函数已无引用；`stores/initialState.ts` 的 currentUser/fetchUserInfo/queryCurrentUser 认证字段不再随启动流程消费；`services/ant-design-pro/*`、`utils/request.ts` axios mock 链路仍被 table-list/Welcome 示例页引用，随示例页重建一并摘除。
 - 被 skip 的 Admin 单测与 e2e 覆盖，需在新实现落地后重写，不是恢复旧导入。
 - api-client 过渡壳内的 Providers CRUD 与无消费方 DTO，待 Admin 业务接口落地后归入对应服务层，再决定是否退役旧包。
