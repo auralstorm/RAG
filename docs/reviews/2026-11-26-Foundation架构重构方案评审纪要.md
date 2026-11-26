@@ -151,9 +151,19 @@
 - 移除 `frontend/_backup/admin-2026-11-26/` 旧 admin 快照（44 个跟踪文件），现存代码/配置/脚本零引用；内容由归档提交 `e055e5b` 保留可恢复。
 - 验证：94 passed / 3 skipped，typecheck、lint、chat/admin build 通过。
 
+### Admin 认证接线骨架（已完成，`41a5092`）
+
+- 范围：按 A 方案只接统一认证骨架，模板 axios/services mock 与示例页引用暂保留隔离，不连带摘除。
+- 新增 admin `api/apiClient.ts`（`createAuthApi`，application=admin）与私有会话容器 `app/session/`（context、Provider、Boundary、LogoutButton），平行 Chat 结构、不进 ui 包；`ConnectedApp` 接 `createSessionStore(apiClient, 'admin')`，订阅启动、恢复与窗口焦点复查。
+- `RequireSession` 路由守卫替换模板 currentUser 守卫；新登录页 `pages/auth/LoginPage` 接 `actions.login`，按 local/platform/unavailable 渲染账号密码表单或提示；AppLayout 与头像下拉接入会话登出，移除模板 outLogin/currentUser 判空。
+- 移除被替代的 Root 聚合与模板旧登录页（手机验证码、第三方图标、fake captcha、模板 i18n 登录流）；admin package 声明 auth/shared/ui workspace 依赖，补 `.env.example`。
+- 限制：后端当前未运行，未做真实登录/刷新/登出/过期撤权联调；Admin 业务页（仪表盘/Provider/KB/审计/角色）尚未重建，守卫暂包裹模板示例页；菜单权限码过滤待真实权限码落地后接入。
+- 验证：全量 typecheck、lint、chat/admin build 通过；vitest 94 passed / 3 skipped，Admin 认证/权限用例仍 skip，待联调与业务重建后重写。
+
 ### 遗留
 
-- Admin 登录页与统一认证状态接入待业务重建：模板未接后端，本轮不提前实现；模板自带 axios、mock 与 Demo services 待业务页面落地后清理。
+- Admin 认证接线骨架已落地（`41a5092`）；真实登录/刷新/登出/过期撤权联调待后端启动后补，受保护业务页与菜单权限码过滤待 Admin 业务重建后接入。
+- 模板遗留认证残留待清理：`access.ts` 模板权限函数已无引用；`stores/initialState.ts` 的 currentUser/fetchUserInfo/queryCurrentUser 认证字段不再随启动流程消费；`services/ant-design-pro/*`、`utils/request.ts` axios mock 链路仍被 table-list/Welcome 示例页引用，随示例页重建一并摘除。
 - 被 skip 的 Admin 单测与 e2e 覆盖，需在新实现落地后重写，不是恢复旧导入。
 - api-client 过渡壳内的 Providers CRUD 与无消费方 DTO，待 Admin 业务接口落地后归入对应服务层，再决定是否退役旧包。
 - `format:check` 仍有 17 个 admin 模板文件格式告警（mock、样式、i18n、Demo 页面与 mock 插件）；重构自有包与会话层源码已格式化，模板告警随模板遗留清理一并处理。
