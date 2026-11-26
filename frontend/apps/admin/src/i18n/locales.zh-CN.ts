@@ -164,7 +164,6 @@ const messages: Record<string, string> = {
   "menu.result": "结果页",
   "menu.result.fail": "失败页",
   "menu.result.success": "成功页",
-  "menu.welcome": "欢迎",
   "navBar.lang": "语言",
   "pages.404.buttonText": "返回首页",
   "pages.404.subTitle": "抱歉，您访问的页面不存在。",
@@ -228,15 +227,6 @@ const messages: Record<string, string> = {
   "pages.searchTable.updateForm.schedulingPeriod.timeLabel": "开始时间",
   "pages.searchTable.updateForm.schedulingPeriod.timeRules": "请选择开始时间！",
   "pages.searchTable.updateForm.schedulingPeriod.title": "设定调度周期",
-  "pages.welcome.alertMessage": "更快更强的重型组件，已经发布。",
-  "pages.welcome.celebrationTitle": "欢迎使用 Ant Design Pro {v6}",
-  "pages.welcome.infoCard.antd.desc": "antd 是基于 Ant Design 设计体系的 React UI 组件库，主要用于研发企业级中后台产品。",
-  "pages.welcome.infoCard.antd.title": "了解 Ant Design",
-  "pages.welcome.infoCard.procomponents.desc": "ProComponents 是基于 Ant Design 的高抽象模板组件，以一个组件就是一个页面为开发理念。",
-  "pages.welcome.infoCard.procomponents.title": "了解 Pro Components",
-  "pages.welcome.infoCard.router.desc": "React Router 是 React 的路由库，支持嵌套路由、动态路由参数与数据加载。",
-  "pages.welcome.infoCard.router.title": "了解 React Router",
-  "pages.welcome.link": "欢迎使用",
 };
 
 export default messages;
