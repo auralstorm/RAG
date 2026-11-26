@@ -62,9 +62,7 @@ export function SessionBoundary({
       state.status === 'error'
         ? '请刷新页面重试，或联系管理员。'
         : '请联系管理员确认账号和应用访问权限。',
-    children: (
-      recoveryAction
-    ),
+    children: recoveryAction,
   };
   return renderStatus ? renderStatus(props) : <AccessScreen {...props} />;
 }

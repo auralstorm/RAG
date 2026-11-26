@@ -15,7 +15,7 @@ def test_internal_identity_and_policy_schemas_are_not_exported_to_frontend() -> 
     internal = [schema for schema in SCHEMAS if schema.path.startswith("internal/")]
     assert internal
     assert all(schema.frontend_group is None for schema in internal)
-    generated = (ROOT / "frontend/packages/api-client/src/generated/iam.ts").read_text()
+    generated = (ROOT / "frontend/packages/api-contracts/src/generated/iam.ts").read_text()
     for name in (
         "ExternalIdentity",
         "IdentityKey",
@@ -52,7 +52,7 @@ def test_internal_identity_and_policy_schemas_are_not_exported_to_frontend() -> 
 
 
 def test_internal_knowledge_facts_are_not_exported_in_public_types_or_schemas() -> None:
-    generated = (ROOT / "frontend/packages/api-client/src/generated/knowledge.ts").read_text()
+    generated = (ROOT / "frontend/packages/api-contracts/src/generated/knowledge.ts").read_text()
     public_sources = [source for source in SCHEMAS if source.frontend_group == "knowledge"]
     assert public_sources
     for source in SCHEMAS:
@@ -69,7 +69,7 @@ def test_internal_knowledge_facts_are_not_exported_in_public_types_or_schemas() 
 
 
 def test_retrieval_types_exclude_private_parser_inputs_and_authorization_facts() -> None:
-    generated = (ROOT / "frontend/packages/api-client/src/generated/retrieval.ts").read_text()
+    generated = (ROOT / "frontend/packages/api-contracts/src/generated/retrieval.ts").read_text()
     for source in SCHEMAS:
         if source.path.startswith("internal/"):
             assert f"readonly {source.name}:" not in generated
@@ -79,7 +79,7 @@ def test_retrieval_types_exclude_private_parser_inputs_and_authorization_facts()
 
 
 def test_model_registry_types_exclude_credentials_vendor_routes_and_prompt_protocols() -> None:
-    generated = (ROOT / "frontend/packages/api-client/src/generated/models.ts").read_text()
+    generated = (ROOT / "frontend/packages/api-contracts/src/generated/models.ts").read_text()
     for source in SCHEMAS:
         if source.path.startswith("internal/"):
             assert f"readonly {source.name}:" not in generated
@@ -104,7 +104,7 @@ def test_model_registry_types_exclude_credentials_vendor_routes_and_prompt_proto
 
 
 def test_chat_types_exclude_private_owner_and_evidence_dependencies() -> None:
-    generated = (ROOT / "frontend/packages/api-client/src/generated/chat.ts").read_text()
+    generated = (ROOT / "frontend/packages/api-contracts/src/generated/chat.ts").read_text()
     for name in ("Conversation", "Message", "Citation"):
         assert f"readonly {name}:" in generated
     for field in ("StoredConversation", "StoredMessage", "owner_subject_id", "evidence_versions", "deleted_at"):

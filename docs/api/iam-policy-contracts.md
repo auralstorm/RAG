@@ -33,7 +33,7 @@ V1.0 数据库详设使用 admin_users/employees，完整实施计划 P1-03 使�
 
 ResourceGrant 保留 ADMIN_USER/EMPLOYEE/ROLE/GROUP 来源类型，并增加 USER 表达平台 User.id。旧来源类型的 principal_id 保持原语义，授权时经明确映射读取；未建立关联时拒绝，不因 UUID 值碰巧等于 User.id 而授权。角色和组成员身份不授予未明确关联的 KB。
 
-公共模型通过 [Schema Catalog](schema-catalog.json) 登记，在 [IAM 生成类型](../../frontend/packages/api-client/src/generated/iam.ts) 和公共 api-client 导出。User 不含外部 issuer/subject、密码、Token 或 sourceId。身份键、关联事实及授权快照仅生成内部 Schema，不进入前端类型或实际应用的 OpenAPI。
+公共模型通过 [Schema Catalog](schema-catalog.json) 登记，在 [IAM 生成类型](../../frontend/packages/api-contracts/src/generated/iam.ts) 和公共 api-contracts 导出。User 不含外部 issuer/subject、密码、Token 或 sourceId。身份键、关联事实及授权快照仅生成内部 Schema，不进入前端类型或实际应用的 OpenAPI。
 
 ## 内部上下文与授权事实
 

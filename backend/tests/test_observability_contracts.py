@@ -143,7 +143,7 @@ def test_diagnostics_and_audit_snapshots_reject_unlisted_fields(field: str) -> N
 
 def test_frontend_schemas_exclude_private_link_and_reason_references() -> None:
     root = Path(__file__).resolve().parents[2]
-    frontend = (root / "frontend/packages/api-client/src/generated/observability.ts").read_text()
+    frontend = (root / "frontend/packages/api-contracts/src/generated/observability.ts").read_text()
     for name in ("Trace", "TraceSpan", "AuditEvent"):
         assert f"readonly {name}:" in frontend
     for name in ("TraceIdentityLink", "StoredAuditEvent", "protected_identity_ref", "protected_reason_ref"):

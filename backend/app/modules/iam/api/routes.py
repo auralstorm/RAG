@@ -87,10 +87,8 @@ def create_auth_router(
         response.headers["Cache-Control"] = "no-store"
         return AuthConfiguration(mode=password_login_mode or "unavailable")
 
-    @router.post("/{application}/login")
-    async def login(
-        application: Application, payload: LoginCredentials, request: Request, response: Response
-    ):
+    @router.post("/{application}/login", response_model=AuthSessionResponse)
+    async def login(application: Application, payload: LoginCredentials, request: Request, response: Response):
         context = audit_context(request)
         try:
             guard_origin(request, application, mutation=True)

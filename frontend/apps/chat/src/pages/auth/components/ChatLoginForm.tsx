@@ -4,7 +4,6 @@ import { useEffect, useRef, useState } from 'react';
 import { describeLoginError } from '@chat/modules/auth';
 import type { SessionCredentials } from '@enterprise-rag/shared';
 
-
 export function ChatLoginForm({
   onLogin,
   accountLabel,
