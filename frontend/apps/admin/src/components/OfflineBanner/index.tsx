@@ -1,8 +1,6 @@
 import { Alert } from 'antd';
 import { useSyncExternalStore } from 'react';
 
-import { getIntl } from '@/i18n/intl';
-
 const subscribeOnlineStatus = (callback: () => void) => {
   window.addEventListener('online', callback);
   window.addEventListener('offline', callback);
@@ -37,11 +35,7 @@ const OfflineBanner: React.FC = () => {
         zIndex: 10,
         maxWidth: 480,
       }}
-      title={getIntl().formatMessage({
-        id: 'app.network.offline',
-        defaultMessage:
-          'You are currently offline. Some features may be unavailable.',
-      })}
+      title="当前处于离线状态，部分功能可能不可用"
     />
   );
 };
