@@ -1,0 +1,43 @@
+// Reusable API contract types generated from committed OpenAPI/JSON Schema.
+// Do not hand-edit files under ./generated; edit backend DTOs and run `make contracts`.
+
+export type {
+  components as ChatComponents,
+  paths as ChatPaths,
+  operations as ChatOperations,
+} from './generated/chat';
+export type {
+  components as CommonComponents,
+  paths as CommonPaths,
+  operations as CommonOperations,
+} from './generated/common';
+export type {
+  components as IamComponents,
+  paths as IamPaths,
+  operations as IamOperations,
+} from './generated/iam';
+export type {
+  components as KnowledgeComponents,
+  paths as KnowledgePaths,
+  operations as KnowledgeOperations,
+} from './generated/knowledge';
+export type {
+  components as ModelComponents,
+  paths as ModelPaths,
+  operations as ModelOperations,
+} from './generated/models';
+export type {
+  components as ObservabilityComponents,
+  paths as ObservabilityPaths,
+  operations as ObservabilityOperations,
+} from './generated/observability';
+export type {
+  components as ApiComponents,
+  paths as ApiPaths,
+  operations as ApiOperations,
+} from './generated/openapi';
+export type {
+  components as RetrievalComponents,
+  paths as RetrievalPaths,
+  operations as RetrievalOperations,
+} from './generated/retrieval';

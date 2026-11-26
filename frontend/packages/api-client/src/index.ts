@@ -1,11 +1,13 @@
-import type { components as ChatComponents } from './generated/chat';
-import type { components as CommonComponents } from './generated/common';
-import type { components as IamComponents } from './generated/iam';
-import type { components as KnowledgeComponents } from './generated/knowledge';
-import type { components as ModelComponents } from './generated/models';
-import type { components as ObservabilityComponents } from './generated/observability';
-import type { components as ApiComponents } from './generated/openapi';
-import type { components as RetrievalComponents } from './generated/retrieval';
+import type {
+  ApiComponents,
+  ChatComponents,
+  CommonComponents,
+  IamComponents,
+  KnowledgeComponents,
+  ModelComponents,
+  ObservabilityComponents,
+  RetrievalComponents,
+} from '@enterprise-rag/api-contracts';
 export { createSessionStore } from './session-store';
 export type AuthSessionResponse =
   ApiComponents['schemas']['AuthSessionResponse'];
@@ -33,10 +35,7 @@ export type ProviderVersionMutation =
 export type ProviderPageResponse =
   ApiComponents['schemas']['ProviderPageResponse'];
 
-export type {
-  paths as ApiPaths,
-  operations as ApiOperations,
-} from './generated/openapi';
+export type { ApiPaths, ApiOperations } from '@enterprise-rag/api-contracts';
 export type LivenessResponse = ApiComponents['schemas']['LivenessResponse'];
 export type ApiError = ApiComponents['schemas']['ApiError'];
 export type ApiErrorEnvelope = ApiComponents['schemas']['ApiErrorEnvelope'];

@@ -192,6 +192,9 @@ importers:
 
   frontend/packages/api-client:
     dependencies:
+      '@enterprise-rag/api-contracts':
+        specifier: workspace:*
+        version: link:../api-contracts
       '@enterprise-rag/shared':
         specifier: workspace:*
         version: link:../shared
@@ -207,6 +210,8 @@ importers:
       typescript:
         specifier: 5.9.3
         version: 5.9.3
+
+  frontend/packages/api-contracts: {}
 
   frontend/packages/shared: {}
 
