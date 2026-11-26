@@ -8,7 +8,11 @@ import type {
   ObservabilityComponents,
   RetrievalComponents,
 } from '@enterprise-rag/api-contracts';
-import { createHttpClient, type HttpClient } from '@enterprise-rag/http';
+import {
+  createHttpClient,
+  HttpError,
+  type HttpClient,
+} from '@enterprise-rag/http';
 export { HttpError } from '@enterprise-rag/http';
 
 // Contract type passthroughs for the Providers admin surface and remaining
@@ -181,17 +185,60 @@ function providerPage(
   };
 }
 
+export interface ApiErrorContext {
+  readonly method: string;
+  readonly path: string;
+}
+
+export interface ApiClientOptions {
+  /**
+   * 非中止请求失败时的回调出口。客户端保持 UI 框架无关，由应用层注入
+   * 通知/会话处理；回调不替代上层的错误抛出，原错误仍会继续上抛。
+   */
+  readonly onError?: (error: HttpError, context: ApiErrorContext) => void;
+}
+
 export function createApiClient(
   baseUrl: string,
   fetcher: typeof fetch = fetch,
+  options?: ApiClientOptions,
 ) {
   const http: HttpClient = createHttpClient(baseUrl, fetcher);
+
+  function reportError(
+    error: unknown,
+    method: string,
+    path: string,
+    signal?: AbortSignal | null,
+  ) {
+    // 主动取消/卸载中断不进入错误通知。
+    if (signal?.aborted) return;
+    const normalized = error instanceof HttpError ? error : new HttpError(0);
+    options?.onError?.(normalized, { method, path });
+  }
 
   async function privateRequest(
     path: string,
     init: RequestInit = {},
   ): Promise<Response> {
-    return http.request(path, init);
+    try {
+      return await http.request(path, init);
+    } catch (error) {
+      reportError(error, init.method ?? 'GET', path, init.signal);
+      throw error;
+    }
+  }
+
+  async function privateRoot(
+    path: string,
+    init: RequestInit = {},
+  ): Promise<Response> {
+    try {
+      return await http.requestRoot(path, init);
+    } catch (error) {
+      reportError(error, init.method ?? 'GET', path, init.signal);
+      throw error;
+    }
   }
 
   async function adminCsrf(signal?: AbortSignal): Promise<string> {
@@ -302,7 +349,7 @@ export function createApiClient(
       },
     },
     async getLiveness(signal?: AbortSignal): Promise<LivenessResponse> {
-      const response = await http.requestRoot(
+      const response = await privateRoot(
         'health/live',
         signal ? { signal } : {},
       );

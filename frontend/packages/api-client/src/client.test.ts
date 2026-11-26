@@ -143,3 +143,25 @@ it('handles non-JSON HTTP errors using safe headers and a status fallback', asyn
     retryable: false,
   });
 });
+
+it('reports unsuccessful responses through the onError hook', async () => {
+  status = 503;
+  const onError = vi.fn();
+  await expect(
+    createApiClient(baseUrl, fetch, { onError }).getLiveness(),
+  ).rejects.toThrow();
+  expect(onError).toHaveBeenCalledTimes(1);
+  const [error, context] = onError.mock.calls[0] ?? [];
+  expect(error).toMatchObject({ status: 503 });
+  expect(context).toMatchObject({ method: 'GET', path: 'health/live' });
+});
+
+it('does not report caller cancellation through the onError hook', async () => {
+  const controller = new AbortController();
+  controller.abort();
+  const onError = vi.fn();
+  await expect(
+    createApiClient(baseUrl, fetch, { onError }).getLiveness(controller.signal),
+  ).rejects.toMatchObject({ name: 'AbortError' });
+  expect(onError).not.toHaveBeenCalled();
+});

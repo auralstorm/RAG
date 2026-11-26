@@ -1,7 +1,6 @@
 import { PlusOutlined } from '@ant-design/icons';
 import { ProTable, type ProColumns } from '@ant-design/pro-components/table';
 import {
-  Alert,
   Button,
   Empty,
   Popconfirm,
@@ -13,7 +12,6 @@ import {
 
 import type { ProviderAdminView } from '@enterprise-rag/api-client';
 
-import styles from './provider.module.css';
 import { ProviderEditor } from './ProviderEditor';
 import { useProviderManagement } from './useProviderManagement';
 
@@ -166,28 +164,6 @@ export function ProviderManagement() {
 
   return (
     <>
-      {management.notice ? (
-        <Alert
-          className={styles.alert ?? ''}
-          showIcon
-          type={management.notice.type}
-          title={management.notice.text}
-        />
-      ) : null}
-      {state.status === 'error' ? (
-        <Alert
-          className={styles.alert ?? ''}
-          type="error"
-          showIcon
-          title="供应商列表暂时无法加载。"
-          description={
-            state.requestId
-              ? `请求编号：${state.requestId}`
-              : '请检查服务连接后重试。'
-          }
-          action={<Button onClick={management.refresh}>重试</Button>}
-        />
-      ) : null}
       <ProTable<ProviderAdminView, ProviderSearch>
         rowKey="id"
         headerTitle="供应商列表"

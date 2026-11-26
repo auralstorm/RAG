@@ -10,6 +10,7 @@ import type { SessionActions, SessionState } from '@enterprise-rag/shared';
 
 import { SessionProvider } from './session';
 
+import { ErrorNotificationBridge } from '@/app/error-notification';
 import { ErrorBoundary, OfflineBanner } from '@/components';
 import useGlobalStyles from '@/global.style';
 
@@ -36,6 +37,7 @@ export function App({
       }}
     >
       <AntdApp>
+        <ErrorNotificationBridge />
         <HelmetProvider>
           <ErrorBoundary>
             <OfflineBanner />

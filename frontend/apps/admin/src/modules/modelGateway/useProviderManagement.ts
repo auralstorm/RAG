@@ -24,23 +24,6 @@ export interface ProviderFormValues {
   readonly confirm: boolean;
 }
 
-function failureText(error: unknown): string {
-  const status = error instanceof HttpError ? error.status : undefined;
-  const text =
-    status === 409
-      ? '配置或权限已变化，请刷新列表并重新打开编辑。'
-      : status === 422
-        ? '配置格式不正确，请检查服务地址、类型和密钥。'
-        : status === 404
-          ? '供应商已删除，请刷新列表。'
-          : status === 401 || status === 403
-            ? '登录已失效或权限已撤销，请重新确认登录状态。'
-            : '操作结果尚未确认，请刷新列表核对后再操作。';
-  return error instanceof HttpError && error.requestId
-    ? `${text} 请求编号：${error.requestId}`
-    : text;
-}
-
 export function useProviderManagement() {
   const session = useSessionState();
   const policyVersion =
@@ -57,10 +40,6 @@ export function useProviderManagement() {
     null,
   );
   const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState<{
-    type: 'success' | 'error';
-    text: string;
-  } | null>(null);
   const [denied, setDenied] = useState<401 | 403>();
   const pending = useRef(false);
   const active = useRef(false);
@@ -85,7 +64,6 @@ export function useProviderManagement() {
 
   async function write(
     operation: (signal: AbortSignal) => Promise<unknown>,
-    success: string,
     after?: () => void,
   ) {
     if (pending.current || !policyVersion || accessDenied) return;
@@ -93,18 +71,15 @@ export function useProviderManagement() {
     const controller = new AbortController();
     mutation.current = controller;
     setBusy(true);
-    setNotice(null);
     try {
       await operation(controller.signal);
       if (!active.current) return;
       setEditor(null);
-      setNotice({ type: 'success', text: success });
       after?.();
       refresh();
     } catch (error) {
       if (!active.current) return;
       setEditor(null);
-      setNotice({ type: 'error', text: failureText(error) });
       if (
         error instanceof HttpError &&
         (error.status === 401 || error.status === 403)
@@ -132,20 +107,18 @@ export function useProviderManagement() {
       ...(values.proxy_url ? { proxy_url: values.proxy_url } : {}),
     };
     const provider = editor.provider;
-    return write(
-      (signal) =>
-        provider
-          ? businessClient.providers.update(
-              provider.id,
-              {
-                ...common,
-                expected_config_version: provider.config_version,
-                clear_proxy: values.clear_proxy ?? false,
-              },
-              signal,
-            )
-          : businessClient.providers.create(common, signal),
-      provider ? '供应商配置已更新。' : '供应商已创建。',
+    return write((signal) =>
+      provider
+        ? businessClient.providers.update(
+            provider.id,
+            {
+              ...common,
+              expected_config_version: provider.config_version,
+              clear_proxy: values.clear_proxy ?? false,
+            },
+            signal,
+          )
+        : businessClient.providers.create(common, signal),
     );
   }
 
@@ -158,9 +131,8 @@ export function useProviderManagement() {
       clear_proxy: false,
       status: provider.status === 'ACTIVE' ? 'DISABLED' : 'ACTIVE',
     };
-    return write(
-      (signal) => businessClient.providers.update(provider.id, payload, signal),
-      provider.status === 'ACTIVE' ? '供应商已停用。' : '供应商已启用。',
+    return write((signal) =>
+      businessClient.providers.update(provider.id, payload, signal),
     );
   }
 
@@ -177,7 +149,6 @@ export function useProviderManagement() {
           },
           signal,
         ),
-      '供应商已删除。',
       () => {
         if (state.items.length === 1 && query.page > 1)
           setQuery((current) => ({ ...current, page: current.page - 1 }));
@@ -190,7 +161,6 @@ export function useProviderManagement() {
     query,
     setQuery,
     busy,
-    notice,
     accessDenied,
     editor: !accessDenied ? editor : null,
     openEditor: (provider?: ProviderAdminView) => {
