@@ -355,6 +355,11 @@ Trace 技术数据与身份映射分离。匿名 Trace 查询不应 join 出员�
 }
 ```
 
+- 401 按成因区分两类，前端据此选择提示与登录/刷新流程：
+  - **凭据不匹配**（`POST /auth/{application}/login` 用户名或密码错误）：`code="INVALID_CREDENTIALS"`，`message="账号或密码不正确，请检查后重试。"`，`retryable=false`；响应体与日志不得回显密码或原始凭据。
+  - **未认证/会话失效**（未携带身份、访问受保护端点，或 refresh 无有效会话）：401 兜底 `code="AUTHENTICATION_REQUIRED"`，`message="请先登录"`，由前端进入登录或刷新流程。
+  - 已认证但缺权限返回 403：`code="ACCESS_DENIED"`，不自动重试，也不凭缓存展示已撤权内容。
+
 - 幂等：上传、重建索引、删除、配置发布等写操作支持 `Idempotency-Key`。
 - 版本：不兼容变化升主版本；新增可选字段保持兼容。
 - API 层只暴露平台 DTO，不暴露 ES Query DSL、Celery Task ID 内部细节或供应商密钥。

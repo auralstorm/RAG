@@ -178,3 +178,11 @@
 - 测试采集口径：vitest 已排除 `**/node_modules/**`，避免同一测试经 pnpm 软链在多份链接路径重复采集；用例数以真实源码文件为准，当前 94 passed / 3 skipped。
 - 包间循环依赖目前由人工 DAG 核对 + ESLint 分层兜底，未引入 dependency-cruiser；如包间数量增长可再评估 CI 架构检查。
 - event-client 待真实事件消费面（Agent 流式、任务/ingestion 进度、审批通知）出现后再建，不在本轮提前落空接口。
+
+### 正式文档回填（2026-11-26）
+
+- 背景：R1/R2/R3 落地后的分包、分层与交互约定此前仅在本纪要与工程结构纪要留痕，正式基线文档仍沿用旧三件套与旧请求层描述。本轮将以下结论回填正式文档：
+  - `05-code-structure-and-backlog.md`：packages 目录树更新为 `shared / api-contracts / http / auth / api-client / api-codegen / ui`，标注各包职责与包间无环依赖方向（`shared`/`api-contracts` 底层，`http` 依赖 `api-contracts`，`auth` 依赖 `api-contracts`/`http`/`shared`，`api-client` 依赖 `api-contracts`/`http`，`ui` 独立，`api-codegen` 构建期），并记录 ESLint 分层兜底。
+  - `前端代码规范.md`：第 2 节目录树与包间方向同步；第 5 节按 `http`（传输底座/错误归一）、`auth`（认证授权/会话 store/401-403 分流）、`api-client`（过渡壳）重写；补业务错误走应用级通知桥、页面不内嵌常驻 Alert、通知与错误页不展示请求编号、Chat 通知桥暂缓待自有业务客户端；固化 V1.0 文案中文硬编码、不引入自研 i18n/intl 体系。
+  - `03-database-and-api-design.md` 5.1 与 `统一契约与跨版本演进规则.md` 2.1：补 401 两类细分——登录凭据不匹配 `INVALID_CREDENTIALS`（不回显密码）、无有效会话/未认证 `AUTHENTICATION_REQUIRED`，已认证缺权限 403 `ACCESS_DENIED`。
+- 未回填：技术架构文档前端包粒度与 ADR-0014 不补包名清单（ADR 记决策不记枚举）；03 6.1 认证端点旧路径表为既有遗留，本轮不在文档回填范围内改动。
