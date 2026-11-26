@@ -142,15 +142,21 @@
 - 修复两类既有规则失效：`no-restricted-imports` 原正则/brace 写法不被 minimatch 识别，改为 `paths` 精确匹配 + `patterns` glob 子路径；flat config 同名规则后者覆盖前者，合并同文件禁止项，避免 http 包间禁止项被框架隔离规则覆盖。探针验证 react、axios、上层包间导入均被实际拦截。
 - ARC-011 核对：包间与外部依赖声明与 `package.json` 一致；vitest 作为测试工具由根统一提供。ARC-012 核对：包间 DAG 无环（contracts/shared → http → auth/api-client，ui 独立），ESLint 分层规则兜底。
 - **Event client 暂缓建设**：后端当前无 SSE/流式推送端点，前端无 EventSource 消费，chat 流式为本地 mock async generator；按克制原则不提前建空包。待 Agent 流式响应、任务/ ingestion 进度、审批通知等真实消费面出现后，再建 SSE 连接生命周期、重连、订阅取消、事件顺序与去重能力。
-- 验证：全量 typecheck、116 passed / 3 skipped、lint、chat/admin build 通过。
+- 验证：全量 typecheck、lint、chat/admin build 通过；测试用例口径见下方收尾说明。
+
+### 收尾清理（`caf9c60`、`e6d902d`）
+
+- 补 http 包独立单测：`client.test.ts` 覆盖 `request/requestRoot` 前缀、凭证与 no-store 选项、baseUrl 规整、不安全 URL 拒绝、调用方取消与非 ok 归一化；`errors.test.ts` 覆盖公开 envelope 解析、畸形 envelope 回退、非 JSON 错误与关联头回退及默认值。
+- 修复测试重复采集：同一测试经 pnpm 软链在多份 `node_modules/@enterprise-rag/...` 路径被 vitest 重复 include，导致用例翻倍与偶发污染；`vitest.config.ts` exclude 增加 `**/node_modules/**`，只采集真实源码路径。
+- 移除 `frontend/_backup/admin-2026-11-26/` 旧 admin 快照（44 个跟踪文件），现存代码/配置/脚本零引用；内容由归档提交 `e055e5b` 保留可恢复。
+- 验证：94 passed / 3 skipped，typecheck、lint、chat/admin build 通过。
 
 ### 遗留
 
-- http 包传输行为由 auth/api-client 入口测试间接覆盖；独立 http 单测待后续补。
 - Admin 登录页与统一认证状态接入待业务重建：模板未接后端，本轮不提前实现；模板自带 axios、mock 与 Demo services 待业务页面落地后清理。
 - 被 skip 的 Admin 单测与 e2e 覆盖，需在新实现落地后重写，不是恢复旧导入。
 - api-client 过渡壳内的 Providers CRUD 与无消费方 DTO，待 Admin 业务接口落地后归入对应服务层，再决定是否退役旧包。
-- `frontend/_backup/admin-2026-11-26/`（44 文件）为替换前旧 admin 源码快照，现存代码/配置/脚本无引用，vitest 已排除，待后续工程边界清理时 `git rm`。
 - `format:check` 仍有 17 个 admin 模板文件格式告警（mock、样式、i18n、Demo 页面与 mock 插件）；重构自有包与会话层源码已格式化，模板告警随模板遗留清理一并处理。
+- 测试采集口径：vitest 已排除 `**/node_modules/**`，避免同一测试经 pnpm 软链在多份链接路径重复采集；用例数以真实源码文件为准，当前 94 passed / 3 skipped。
 - 包间循环依赖目前由人工 DAG 核对 + ESLint 分层兜底，未引入 dependency-cruiser；如包间数量增长可再评估 CI 架构检查。
 - event-client 待真实事件消费面（Agent 流式、任务/ingestion 进度、审批通知）出现后再建，不在本轮提前落空接口。
