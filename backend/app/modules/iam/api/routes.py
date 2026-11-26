@@ -90,7 +90,7 @@ def create_auth_router(
     @router.post("/{application}/login")
     async def login(
         application: Application, payload: LoginCredentials, request: Request, response: Response
-    ) -> Response | AuthSessionResponse:
+    ):
         context = audit_context(request)
         try:
             guard_origin(request, application, mutation=True)
