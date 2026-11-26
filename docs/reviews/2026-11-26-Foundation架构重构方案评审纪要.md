@@ -127,9 +127,19 @@
 - 边界：R2 先跑通 Chat 统一会话与 401 恢复；Admin 登录页与统一认证状态接入留 R3，不在模板未接后端时提前实现。
 - 验证：全量 typecheck、116 passed / 3 skipped、lint、build 通过。
 
+### R3 UI + 工程边界（已完成，`f2910a0`）
+
+- 跨包 include 收敛：chat `tsconfig.app.json` include 收敛为 `src`，移除 `packages/*/src` 直引；`tsconfig.tools.json` 与 `vitest.config.ts` 补 `@enterprise-rag/*` 解析映射，移除根依赖后保证包可被测试与编译解析。
+- 根 `package.json` 移除未被根源码引用的 `@enterprise-rag/shared`、`@enterprise-rag/ui` devDeps；shared 删除无消费方的 `ApplicationId`/`applicationLabels`。
+- 会话层迁入 chat `app/session/`：拆出 `session-context.ts`（context 与 hooks，纯 TS）与 `SessionProvider.tsx`（仅组件），规避 react-refresh 混合导出；`SessionBoundary`、`SessionLogoutButton` 归位；新增 `ChatLoginForm` 替代 ui `CredentialForm`。
+- ui 仅保留 `AccessScreen`，删除 CredentialForm/SessionBoundary/SessionLogoutButton，并移除 shared 依赖。
+- ESLint 补包间分层规则：ui 禁引 auth/http/api-client/contracts/shared；http/contracts/shared 禁引 auth/ui/api-client，防止循环依赖。
+- 验证：全量 typecheck、116 passed / 3 skipped、lint、chat/admin build 通过。
+
 ### 遗留
 
 - http 包传输行为由 auth/api-client 入口测试间接覆盖；独立 http 单测待后续补。
-- Admin 模板自带 axios 尚未接入真实后端，待 R3 业务页面落地后删除，不提前替换。
-- 被 skip 的 Admin 单测与 e2e 覆盖，需在 R3 新实现落地后重写，不是恢复旧导入。
+- Admin 登录页与统一认证状态接入待业务重建：模板未接后端，本轮不提前实现；模板自带 axios 待业务页面落地后删除。
+- 被 skip 的 Admin 单测与 e2e 覆盖，需在新实现落地后重写，不是恢复旧导入。
 - api-client 过渡壳内的 Providers CRUD 与无消费方 DTO，待 Admin 业务接口落地后归入对应服务层，再决定是否退役旧包。
+- `frontend/_backup/admin-2026-11-26/`（44 文件）为替换前旧 admin 源码快照，现存代码/配置/脚本无引用，vitest 已排除，待 R4 工程边界 `git rm`。
