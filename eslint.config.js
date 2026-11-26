@@ -6,16 +6,31 @@ import reactRefresh from 'eslint-plugin-react-refresh';
 import tseslint from 'typescript-eslint';
 import { defineConfig, globalIgnores } from 'eslint/config';
 
-const forbidImports = (patterns) => [
+// Restrict package-root imports via `paths` (exact) and subpaths via `patterns`
+// (minimatch glob). Grouping keeps the message consistent across both.
+const forbidImports = (packages, globs = []) => [
   'error',
   {
-    patterns: [
-      {
-        group: patterns,
+    paths: packages.map((name) => ({
+      name,
+      message: 'Use the owning workspace package and its public exports.',
+    })),
+    patterns: [...packages.map((name) => `${name}/**`), ...globs].map(
+      (group) => ({
+        group: [group],
         message: 'Use the owning workspace package and its public exports.',
-      },
-    ],
+      }),
+    ),
   },
+];
+
+const FRAMEWORK_PACKAGES = [
+  'react',
+  'react-dom',
+  'react-router',
+  'react-router-dom',
+  'antd',
+  'axios',
 ];
 
 export default defineConfig([
@@ -39,7 +54,14 @@ export default defineConfig([
       'import-x/order': [
         'error',
         {
-          groups: ['builtin', 'external', 'internal', 'parent', 'sibling', 'index'],
+          groups: [
+            'builtin',
+            'external',
+            'internal',
+            'parent',
+            'sibling',
+            'index',
+          ],
           pathGroups: [
             { pattern: '@enterprise-rag/**', group: 'internal' },
             { pattern: '@admin/**', group: 'internal' },
@@ -59,33 +81,28 @@ export default defineConfig([
   {
     files: ['frontend/apps/chat/**/*.{ts,tsx}'],
     rules: {
-      'no-restricted-imports': forbidImports([
-        '@enterprise-rag/admin',
-        '**/apps/admin/**',
-        '**/admin/src/**',
-        '**/packages/*/src/**',
-      ]),
+      'no-restricted-imports': forbidImports(
+        ['@enterprise-rag/admin'],
+        ['**/apps/admin/**', '**/admin/src/**', '**/packages/*/src/**'],
+      ),
     },
   },
   {
     files: ['frontend/apps/admin/**/*.{ts,tsx}'],
     rules: {
-      'no-restricted-imports': forbidImports([
-        '@enterprise-rag/chat',
-        '**/apps/chat/**',
-        '**/chat/src/**',
-        '**/packages/*/src/**',
-      ]),
+      'no-restricted-imports': forbidImports(
+        ['@enterprise-rag/chat'],
+        ['**/apps/chat/**', '**/chat/src/**', '**/packages/*/src/**'],
+      ),
     },
   },
   {
     files: ['frontend/packages/**/*.{ts,tsx}'],
     rules: {
-      'no-restricted-imports': forbidImports([
-        '@enterprise-rag/chat',
-        '@enterprise-rag/admin',
-        '**/apps/**',
-      ]),
+      'no-restricted-imports': forbidImports(
+        ['@enterprise-rag/chat', '@enterprise-rag/admin'],
+        ['**/apps/**'],
+      ),
     },
   },
   {
@@ -93,26 +110,48 @@ export default defineConfig([
     files: ['frontend/packages/ui/**/*.{ts,tsx}'],
     rules: {
       'no-restricted-imports': forbidImports([
-        '@enterprise-rag/auth(/.*)?',
-        '@enterprise-rag/http(/.*)?',
-        '@enterprise-rag/api-client(/.*)?',
-        '@enterprise-rag/api-contracts(/.*)?',
-        '@enterprise-rag/shared(/.*)?',
+        '@enterprise-rag/auth',
+        '@enterprise-rag/http',
+        '@enterprise-rag/api-client',
+        '@enterprise-rag/api-contracts',
+        '@enterprise-rag/shared',
       ]),
     },
   },
   {
-    // Low-level packages must not depend on upper layers (guards against cycles).
+    // Low-level contracts/shared must not depend on upper layers (cycle guard).
     files: [
-      'frontend/packages/http/**/*.{ts,tsx}',
       'frontend/packages/api-contracts/**/*.{ts,tsx}',
       'frontend/packages/shared/**/*.{ts,tsx}',
     ],
     rules: {
       'no-restricted-imports': forbidImports([
-        '@enterprise-rag/auth(/.*)?',
-        '@enterprise-rag/ui(/.*)?',
-        '@enterprise-rag/api-client(/.*)?',
+        '@enterprise-rag/auth',
+        '@enterprise-rag/ui',
+        '@enterprise-rag/api-client',
+      ]),
+    },
+  },
+  {
+    // ARC-005: transport layer stays free of upper packages, React, router, UI and axios.
+    files: ['frontend/packages/http/**/*.{ts,tsx}'],
+    rules: {
+      'no-restricted-imports': forbidImports([
+        '@enterprise-rag/auth',
+        '@enterprise-rag/ui',
+        '@enterprise-rag/api-client',
+        ...FRAMEWORK_PACKAGES,
+      ]),
+    },
+  },
+  {
+    // ARC-007: auth layer owns session/auth only, not UI, router, pages or axios.
+    files: ['frontend/packages/auth/**/*.{ts,tsx}'],
+    rules: {
+      'no-restricted-imports': forbidImports([
+        '@enterprise-rag/ui',
+        '@enterprise-rag/api-client',
+        ...FRAMEWORK_PACKAGES,
       ]),
     },
   },
