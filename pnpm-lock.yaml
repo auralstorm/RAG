@@ -195,6 +195,9 @@ importers:
       '@enterprise-rag/api-contracts':
         specifier: workspace:*
         version: link:../api-contracts
+      '@enterprise-rag/http':
+        specifier: workspace:*
+        version: link:../http
       '@enterprise-rag/shared':
         specifier: workspace:*
         version: link:../shared
@@ -212,6 +215,12 @@ importers:
         version: 5.9.3
 
   frontend/packages/api-contracts: {}
+
+  frontend/packages/http:
+    dependencies:
+      '@enterprise-rag/api-contracts':
+        specifier: workspace:*
+        version: link:../api-contracts
 
   frontend/packages/shared: {}
 

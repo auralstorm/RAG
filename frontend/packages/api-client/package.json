@@ -4,6 +4,7 @@
   "private": true,
   "dependencies": {
     "@enterprise-rag/api-contracts": "workspace:*",
+    "@enterprise-rag/http": "workspace:*",
     "@enterprise-rag/shared": "workspace:*"
   },
   "type": "module",

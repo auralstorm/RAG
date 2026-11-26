@@ -8,7 +8,9 @@ import type {
   ObservabilityComponents,
   RetrievalComponents,
 } from '@enterprise-rag/api-contracts';
+import { createHttpClient, type HttpClient } from '@enterprise-rag/http';
 export { createSessionStore } from './session-store';
+export { HttpError } from '@enterprise-rag/http';
 export type AuthSessionResponse =
   ApiComponents['schemas']['AuthSessionResponse'];
 export type LoginCredentials = ApiComponents['schemas']['LoginCredentials'];
@@ -184,97 +186,17 @@ function providerPage(
   };
 }
 
-function publicError(payload: unknown): ApiError | undefined {
-  if (!isRecord(payload) || !isRecord(payload.error)) return undefined;
-  const error = payload.error;
-  if (
-    typeof error.code !== 'string' ||
-    error.code.length > 128 ||
-    !/^[A-Z][A-Z0-9_]*$/.test(error.code) ||
-    typeof error.message !== 'string' ||
-    error.message.length === 0 ||
-    error.message.length > 512 ||
-    typeof error.request_id !== 'string' ||
-    !uuidPattern.test(error.request_id) ||
-    typeof error.retryable !== 'boolean' ||
-    (error.details !== undefined && !isRecord(error.details))
-  ) {
-    return undefined;
-  }
-  return {
-    code: error.code,
-    message: error.message,
-    request_id: error.request_id,
-    retryable: error.retryable,
-    details: error.details ?? {},
-  };
-}
-
-async function responseError(response: Response): Promise<HttpError> {
-  let payload: unknown;
-  try {
-    payload = await response.json();
-  } catch (error) {
-    // Empty/non-JSON errors are safe fallbacks; cancellation and I/O failures still propagate.
-    if (!(error instanceof SyntaxError)) throw error;
-  }
-  return new HttpError(response.status, publicError(payload), response.headers);
-}
-
-export class HttpError extends Error {
-  readonly status: number;
-  readonly code: string | undefined;
-  readonly requestId: string | undefined;
-  readonly traceId: string | undefined;
-  readonly retryable: boolean;
-  readonly details: NonNullable<ApiError['details']>;
-
-  constructor(status: number, error?: ApiError, headers?: Headers) {
-    super(error?.message ?? `HTTP request failed (${status})`);
-    this.name = 'HttpError';
-    this.status = status;
-    this.code = error?.code;
-    const requestId = error?.request_id ?? headers?.get('X-Request-ID');
-    this.requestId =
-      requestId && uuidPattern.test(requestId) ? requestId : undefined;
-    const traceId = headers?.get('X-Trace-ID');
-    this.traceId =
-      traceId && /^[0-9a-f]{32}$/.test(traceId) ? traceId : undefined;
-    this.retryable = error?.retryable ?? false;
-    this.details = error?.details ?? {};
-  }
-}
-
 export function createApiClient(
   baseUrl: string,
   fetcher: typeof fetch = fetch,
 ) {
-  const origin = new URL(baseUrl);
-  if (
-    !['http:', 'https:'].includes(origin.protocol) ||
-    origin.username ||
-    origin.password
-  ) {
-    throw new Error('Invalid API base URL');
-  }
-  origin.search = '';
-  origin.hash = '';
-  if (!origin.pathname.endsWith('/')) origin.pathname += '/';
+  const http: HttpClient = createHttpClient(baseUrl, fetcher);
 
   async function privateRequest(
     path: string,
     init: RequestInit = {},
   ): Promise<Response> {
-    const response = await fetcher(new URL(`api/v1/${path}`, origin), {
-      ...init,
-      credentials: 'include',
-      cache: 'no-store',
-      signal: init.signal
-        ? AbortSignal.any([init.signal, AbortSignal.timeout(10_000)])
-        : AbortSignal.timeout(10_000),
-    });
-    if (!response.ok) throw await responseError(response);
-    return response;
+    return http.request(path, init);
   }
 
   function authRequest(
@@ -606,11 +528,10 @@ export function createApiClient(
       },
     },
     async getLiveness(signal?: AbortSignal): Promise<LivenessResponse> {
-      const response = await fetcher(
-        new URL('health/live', origin),
+      const response = await http.requestRoot(
+        'health/live',
         signal ? { signal } : {},
       );
-      if (!response.ok) throw await responseError(response);
 
       const payload: unknown = await response.json();
       if (
