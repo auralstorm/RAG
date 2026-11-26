@@ -17,7 +17,7 @@ export const DocLink: React.FC = () => {
         icon={<BookOutlined />}
         aria-label="使用文档"
         onClick={() => {
-          navigate('/welcome');
+          navigate('/');
         }}
       />
     </Tooltip>

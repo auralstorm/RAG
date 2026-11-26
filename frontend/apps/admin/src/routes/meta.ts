@@ -15,10 +15,8 @@ export interface AppRouteMeta {
 }
 
 /**
- * 精简版路由表，对齐原模板 config/routes.simple.ts
- * 由 scripts/simple.mjs 覆盖 src/routes/meta.ts 后删除本备份文件
- *
- * 精简后仅保留：登录、欢迎、二级管理页、查询表格、404
+ * 后台路由表：登录页平铺；「模型网关」分组下挂模型供应商页。
+ * 业务页面随 Admin 业务重建逐步补充。
  */
 export const routes: AppRouteMeta[] = [
   {
@@ -33,32 +31,18 @@ export const routes: AppRouteMeta[] = [
     ],
   },
   {
-    path: '/welcome',
-    name: 'welcome',
-    icon: 'home',
-    lazy: () => import('@/pages/Welcome'),
-  },
-  {
     path: '/admin',
-    name: 'admin',
+    name: '模型网关',
     icon: 'crown',
-    access: 'canAdmin',
     routes: [
-      { path: '/admin', redirect: '/admin/sub-page' },
       {
-        path: '/admin/sub-page',
-        name: 'sub-page',
-        lazy: () => import('@/pages/Admin'),
+        path: '/admin/providers',
+        name: '模型供应商',
+        lazy: () => import('@/pages/providers/ProviderPage'),
       },
     ],
   },
-  {
-    name: 'table-list',
-    icon: 'table',
-    path: '/list',
-    lazy: () => import('@/pages/table-list'),
-  },
-  { path: '/', redirect: '/welcome' },
+  { path: '/', redirect: '/admin/providers' },
   { path: '/*', layout: false, lazy: () => import('@/pages/exception/404') },
 ];
 

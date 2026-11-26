@@ -1,5 +1,10 @@
 import { lazy, Suspense, type ReactNode } from 'react';
-import { createBrowserRouter, Navigate, type RouteObject } from 'react-router';
+import {
+  createBrowserRouter,
+  Navigate,
+  Outlet,
+  type RouteObject,
+} from 'react-router';
 
 import { routes, type AppRouteMeta } from './meta';
 import { RequireSession } from './RouteBoundary';
@@ -11,13 +16,17 @@ function renderElement(meta: AppRouteMeta): ReactNode {
   if (meta.redirect) {
     return <Navigate to={meta.redirect} replace />;
   }
-  if (!meta.lazy) return null;
-  const Comp = lazy(meta.lazy);
-  return (
-    <Suspense fallback={<Loading />}>
-      <Comp />
-    </Suspense>
-  );
+  if (meta.lazy) {
+    const Comp = lazy(meta.lazy);
+    return (
+      <Suspense fallback={<Loading />}>
+        <Comp />
+      </Suspense>
+    );
+  }
+  // 分组父级无独立页面，渲染 Outlet 以承载子路由
+  if (meta.routes) return <Outlet />;
+  return null;
 }
 
 function toRoutes(meta: AppRouteMeta[]): RouteObject[] {

@@ -1,11 +1,6 @@
-import {
-  LogoutOutlined,
-  SettingOutlined,
-  SkinOutlined,
-} from '@ant-design/icons';
+import { LogoutOutlined, SkinOutlined } from '@ant-design/icons';
 import type { MenuProps } from 'antd';
 import type React from 'react';
-import { useNavigate } from 'react-router';
 
 import HeaderDropdown from '../HeaderDropdown';
 
@@ -19,16 +14,10 @@ type GlobalHeaderRightProps = {
 export const AvatarDropdown: React.FC<GlobalHeaderRightProps> = ({
   children,
 }) => {
-  const navigate = useNavigate();
   const actions = useSessionActions();
   const setInitialState = useInitialStateStore((s) => s.setInitialState);
 
   const menuItems: MenuProps['items'] = [
-    {
-      key: 'settings',
-      icon: <SettingOutlined />,
-      label: '个人设置',
-    },
     {
       key: 'theme',
       icon: <SkinOutlined />,
@@ -56,9 +45,7 @@ export const AvatarDropdown: React.FC<GlobalHeaderRightProps> = ({
     }
     if (key === 'theme') {
       setInitialState((s) => ({ ...s, settingDrawerOpen: true }));
-      return;
     }
-    navigate(`/account/${key}`);
   };
 
   return (

@@ -5,9 +5,9 @@ import { createSessionStore } from '@enterprise-rag/auth';
 
 import { App } from './App';
 
-import { apiClient } from '@/api/apiClient';
+import { authClient } from '@/api/authClient';
 
-const sessionStore = createSessionStore(apiClient, 'admin');
+const sessionStore = createSessionStore(authClient, 'admin');
 
 export function ConnectedApp({ router }: { readonly router: DataRouter }) {
   const snapshot = useSyncExternalStore(
