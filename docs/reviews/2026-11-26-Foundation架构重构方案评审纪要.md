@@ -100,3 +100,26 @@
 - Admin 登录页迁移到 `pages/auth/` 后，`routes/meta.ts`、`AppLayout` 的 `loginPath` 与守卫 redirect 的同步调整方案。
 - 根 `package.json` 对 shared/ui 的 workspace 依赖是否可移除（以 typecheck 解析结果为准）。
 - 无现存消费方的 Provider CRUD 与 generated DTO，是随 R1 迁移还是延后到 Admin 业务接口落地时再处理。
+
+## 10. 落地进展记录
+
+### R0 基线修复（已完成，`c7c1bef`）
+
+- vitest 排除 `**/_backup/**`；正式测试移除指向不存在文件的 `@admin/...` 导入，脱节 Admin 用例以 `it.skip` 占位；两份 e2e spec 文件级 `test.skip`，待 R2/R3 按新实现重写。
+- `tsconfig.tools.json` 不再重复 include `apps/*/src`、`packages/*/src`，包类型由各自 tsconfig 负责。
+- 验证：vitest 131 passed / 3 skipped，typecheck、lint、build 通过。
+
+### R1 HTTP + Contracts（已完成，`a129e6c`、`156c876`）
+
+- 新建 `@enterprise-rag/api-contracts`：迁移 `generated/*` 8 个类型文件并统一 re-export；codegen 输出路径切换到 `api-contracts/src/generated`，`--check` 通过。
+- 新建 `@enterprise-rag/http`：`createHttpClient` 封装 cookie 凭证、`no-store`、10s 超时/调用方取消与错误归一化；`HttpError`、`responseError` 独立成层，不含认证/授权/供应商业务。
+- api-client 传输层改用 http 包；auth、authorization、providers 业务方法与响应校验仍留在 api-client，待 R2 迁移。
+- 命名已锁定：`@enterprise-rag/http`、`@enterprise-rag/api-contracts`；auth / permissions 包名 R2 确定。
+- 决策：Provider CRUD 方法与无消费方 DTO 延后到 Admin 业务接口落地时再处理，R1 不提前建目录或补方法。
+- 验证：全量 typecheck、131 passed / 3 skipped、lint、build、codegen `--check` 通过。
+
+### 遗留
+
+- http 包暂以 api-client 入口测试间接覆盖传输行为；独立单测待 R2 接入新 auth 时补齐。
+- Admin 模板自带 axios 尚未接入真实后端，待 R3 业务页面落地后删除，不提前替换。
+- 被 skip 的 Admin 单测与 e2e 覆盖，需在 R2/R3 新实现落地后重写，不是恢复旧导入。
