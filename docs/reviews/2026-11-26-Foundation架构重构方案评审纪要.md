@@ -118,8 +118,18 @@
 - 决策：Provider CRUD 方法与无消费方 DTO 延后到 Admin 业务接口落地时再处理，R1 不提前建目录或补方法。
 - 验证：全量 typecheck、131 passed / 3 skipped、lint、build、codegen `--check` 通过。
 
+### R2 Auth + Permissions（已完成，`184f1ec`）
+
+- 新建 `@enterprise-rag/auth`：`createAuthApi` 统一认证（配置/登录/会话/CSRF/刷新/登出）与授权能力查询；`createSessionStore` 会话生命周期、401/403 分流、过期恢复、并发刷新与跨标签页协调迁入。
+- 决策：认证与授权合进单一 auth 包，权限视图作为其内部分层，不提前拆 permissions 包；auth 全程透传 `application` 维度，不合并 Chat/Admin 会话。
+- Chat 接入切换到 auth 包；api-client 退役 auth/authorization/session-store 实现，仅保留 Providers CRUD 与 Liveness 过渡壳。
+- session-store、authorization 测试随包迁移；api-client 移除已迁出的认证用例。
+- 边界：R2 先跑通 Chat 统一会话与 401 恢复；Admin 登录页与统一认证状态接入留 R3，不在模板未接后端时提前实现。
+- 验证：全量 typecheck、116 passed / 3 skipped、lint、build 通过。
+
 ### 遗留
 
-- http 包暂以 api-client 入口测试间接覆盖传输行为；独立单测待 R2 接入新 auth 时补齐。
+- http 包传输行为由 auth/api-client 入口测试间接覆盖；独立 http 单测待后续补。
 - Admin 模板自带 axios 尚未接入真实后端，待 R3 业务页面落地后删除，不提前替换。
-- 被 skip 的 Admin 单测与 e2e 覆盖，需在 R2/R3 新实现落地后重写，不是恢复旧导入。
+- 被 skip 的 Admin 单测与 e2e 覆盖，需在 R3 新实现落地后重写，不是恢复旧导入。
+- api-client 过渡壳内的 Providers CRUD 与无消费方 DTO，待 Admin 业务接口落地后归入对应服务层，再决定是否退役旧包。
