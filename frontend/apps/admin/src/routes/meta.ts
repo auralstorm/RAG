@@ -31,6 +31,12 @@ export const routes: AppRouteMeta[] = [
     ],
   },
   {
+    path: '/dashboard',
+    name: '仪表盘',
+    icon: 'dashboard',
+    lazy: () => import('@/pages/dashboard/DashboardPage'),
+  },
+  {
     path: '/admin',
     name: '模型网关',
     icon: 'crown',
@@ -42,7 +48,7 @@ export const routes: AppRouteMeta[] = [
       },
     ],
   },
-  { path: '/', redirect: '/admin/providers' },
+  { path: '/', redirect: '/dashboard' },
   { path: '/*', layout: false, lazy: () => import('@/pages/exception/404') },
 ];
 

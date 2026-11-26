@@ -77,7 +77,7 @@ export function LoginPage({ onLogin }: LoginPageProps) {
         </>
       }
     >
-      <Navigate to="/welcome" replace />
+      <Navigate to="/dashboard" replace />
     </SessionBoundary>
   );
 }
