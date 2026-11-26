@@ -214,7 +214,11 @@ export function createApiClient(
     // 主动取消/卸载中断不进入错误通知。
     if (signal?.aborted) return;
     const normalized = error instanceof HttpError ? error : new HttpError(0);
-    options?.onError?.(normalized, { method, path });
+    try {
+      options?.onError?.(normalized, { method, path });
+    } catch {
+      // Notification hooks are best-effort and must not replace the request error.
+    }
   }
 
   async function privateRequest(

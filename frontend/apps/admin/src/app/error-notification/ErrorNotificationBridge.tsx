@@ -1,10 +1,9 @@
 import { App } from 'antd';
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 
 import { subscribeHttpError } from './bus';
 
 const DEDUP_WINDOW_MS = 3000;
-const recentKeys = new Map<string, number>();
 
 type NoticeType = 'warning' | 'error';
 
@@ -31,17 +30,25 @@ function classify(status: number): { type: NoticeType; title: string } {
  */
 export function ErrorNotificationBridge() {
   const { notification } = App.useApp();
+  const recentKeys = useRef(new Map<string, number>());
 
   useEffect(() => {
     return subscribeHttpError((error, context) => {
       if (error.status === 401) return;
 
       const { type, title } = classify(error.status);
-      const dedupKey = `${error.status}:${error.code ?? ''}:${error.requestId ?? context.path}`;
+      const dedupKey = `${error.status}:${error.code ?? ''}:${context.method}:${context.path}`;
       const now = Date.now();
-      const lastShown = recentKeys.get(dedupKey);
+      for (const [key, shownAt] of recentKeys.current) {
+        if (now - shownAt >= DEDUP_WINDOW_MS) recentKeys.current.delete(key);
+      }
+      const lastShown = recentKeys.current.get(dedupKey);
       if (lastShown !== undefined && now - lastShown < DEDUP_WINDOW_MS) return;
-      recentKeys.set(dedupKey, now);
+      if (recentKeys.current.size >= 500) {
+        const oldest = recentKeys.current.keys().next().value;
+        if (oldest !== undefined) recentKeys.current.delete(oldest);
+      }
+      recentKeys.current.set(dedupKey, now);
 
       notification[type]({
         title,

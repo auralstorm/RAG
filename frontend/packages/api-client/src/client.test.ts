@@ -165,3 +165,17 @@ it('does not report caller cancellation through the onError hook', async () => {
   ).rejects.toMatchObject({ name: 'AbortError' });
   expect(onError).not.toHaveBeenCalled();
 });
+
+it('preserves the request error when the notification hook throws', async () => {
+  status = 503;
+  await expect(
+    createApiClient(baseUrl, fetch, {
+      onError: () => {
+        throw new Error('notification hook failure');
+      },
+    }).getLiveness(),
+  ).rejects.toMatchObject({
+    status: 503,
+    message: 'HTTP request failed (503)',
+  });
+});
