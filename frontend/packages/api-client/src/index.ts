@@ -9,15 +9,11 @@ import type {
   RetrievalComponents,
 } from '@enterprise-rag/api-contracts';
 import { createHttpClient, type HttpClient } from '@enterprise-rag/http';
-export { createSessionStore } from './session-store';
 export { HttpError } from '@enterprise-rag/http';
-export type AuthSessionResponse =
-  ApiComponents['schemas']['AuthSessionResponse'];
-export type LoginCredentials = ApiComponents['schemas']['LoginCredentials'];
-export type AuthConfiguration = ApiComponents['schemas']['AuthConfiguration'];
-export type CapabilityView = ApiComponents['schemas']['CapabilityView'];
+
+// Contract type passthroughs for the Providers admin surface and remaining
+// business DTOs. Auth/authorization session types live in @enterprise-rag/auth.
 export type KnowledgeScope = ApiComponents['schemas']['KnowledgeScope'];
-export type RoleView = ApiComponents['schemas']['RoleView'];
 export type GrantView = ApiComponents['schemas']['GrantView'];
 export type ConfirmedMutation = ApiComponents['schemas']['ConfirmedMutation'];
 export type CreateRole = ApiComponents['schemas']['CreateRole'];
@@ -43,7 +39,6 @@ export type ApiError = ApiComponents['schemas']['ApiError'];
 export type ApiErrorEnvelope = ApiComponents['schemas']['ApiErrorEnvelope'];
 export type PaginationQuery = CommonComponents['schemas']['PaginationQuery'];
 export type User = IamComponents['schemas']['User'];
-export type Role = IamComponents['schemas']['Role'];
 export type Permission = IamComponents['schemas']['Permission'];
 export type UserRole = IamComponents['schemas']['UserRole'];
 export type RolePermission = IamComponents['schemas']['RolePermission'];
@@ -63,12 +58,10 @@ export type IngestionFailure =
 export type IngestionProgress =
   KnowledgeComponents['schemas']['IngestionProgress'];
 export type IndexVersion = KnowledgeComponents['schemas']['IndexVersion'];
-export type IndexPublication =
-  KnowledgeComponents['schemas']['IndexPublication'];
+export type IndexPublication = KnowledgeComponents['schemas']['IndexPublication'];
 export type RetrievalSelection =
   RetrievalComponents['schemas']['RetrievalSelection'];
-export type RetrievalFilters =
-  RetrievalComponents['schemas']['RetrievalFilters'];
+export type RetrievalFilters = RetrievalComponents['schemas']['RetrievalFilters'];
 export type RetrievalResult = RetrievalComponents['schemas']['RetrievalResult'];
 export type RetrievedChunk = RetrievalComponents['schemas']['RetrievedChunk'];
 export type RetrievalDiagnostics =
@@ -199,17 +192,12 @@ export function createApiClient(
     return http.request(path, init);
   }
 
-  function authRequest(
-    operation: string,
-    application: 'chat' | 'admin',
-    init: RequestInit = {},
-  ) {
-    return privateRequest(`auth/${application}/${operation}`, init);
-  }
-
   async function adminCsrf(signal?: AbortSignal): Promise<string> {
     const payload: unknown = await (
-      await authRequest('csrf', 'admin', signal ? { signal } : {})
+      await privateRequest(
+        'auth/admin/csrf',
+        signal ? { signal } : {},
+      )
     ).json();
     if (
       !isRecord(payload) ||
@@ -238,220 +226,7 @@ export function createApiClient(
     });
   }
 
-  async function sessionResponse(
-    response: Response,
-    application: 'chat' | 'admin',
-  ): Promise<AuthSessionResponse> {
-    const payload: unknown = await response.json();
-    if (!isRecord(payload) || !isRecord(payload.user))
-      throw new Error('Invalid session response');
-    const user = payload.user;
-    if (
-      payload.application !== application ||
-      typeof payload.csrf_token !== 'string' ||
-      !/^[0-9a-f]{64}$/.test(payload.csrf_token) ||
-      typeof payload.expires_at !== 'string' ||
-      !Number.isFinite(Date.parse(payload.expires_at)) ||
-      typeof user.id !== 'string' ||
-      !uuidPattern.test(user.id) ||
-      user.schema_version !== '1.0' ||
-      typeof user.display_name !== 'string' ||
-      !user.display_name.trim() ||
-      user.display_name.length > 128 ||
-      user.status !== 'ACTIVE' ||
-      typeof user.created_at !== 'string' ||
-      !Number.isFinite(Date.parse(user.created_at)) ||
-      typeof user.updated_at !== 'string' ||
-      !Number.isFinite(Date.parse(user.updated_at))
-    ) {
-      throw new Error('Invalid session response');
-    }
-    return {
-      application,
-      csrf_token: payload.csrf_token,
-      expires_at: payload.expires_at,
-      user: {
-        id: user.id,
-        schema_version: '1.0',
-        display_name: user.display_name,
-        status: user.status,
-        created_at: user.created_at,
-        updated_at: user.updated_at,
-      },
-    };
-  }
-
   return {
-    authorization: {
-      async capabilities(
-        application: 'chat' | 'admin',
-        subjectId: string,
-        signal: AbortSignal,
-      ): Promise<CapabilityView> {
-        const payload: unknown = await (
-          await privateRequest(`authorization/${application}/me`, { signal })
-        ).json();
-        const codes = (value: unknown): value is string[] =>
-          Array.isArray(value) &&
-          value.length <= 1000 &&
-          value.every(
-            (code: unknown) =>
-              typeof code === 'string' &&
-              code.length <= 128 &&
-              /^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$/.test(code),
-          ) &&
-          new Set(value).size === value.length;
-        if (
-          !isRecord(payload) ||
-          Object.keys(payload).some(
-            (key) =>
-              ![
-                'subject_id',
-                'application',
-                'policy_version',
-                'permission_codes',
-                'roles',
-              ].includes(key),
-          ) ||
-          payload.application !== application ||
-          typeof payload.subject_id !== 'string' ||
-          !uuidPattern.test(payload.subject_id) ||
-          payload.subject_id.toLowerCase() !== subjectId.toLowerCase() ||
-          typeof payload.policy_version !== 'string' ||
-          !/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/.test(payload.policy_version) ||
-          !codes(payload.permission_codes) ||
-          !Array.isArray(payload.roles) ||
-          payload.roles.length > 1000
-        )
-          throw new Error('Invalid capability response');
-        const roles = payload.roles.map((role: unknown): Role => {
-          if (
-            !isRecord(role) ||
-            Object.keys(role).some(
-              (key) =>
-                ![
-                  'id',
-                  'schema_version',
-                  'code',
-                  'name',
-                  'is_system',
-                  'protected',
-                ].includes(key),
-            ) ||
-            role.schema_version !== '1.0' ||
-            typeof role.id !== 'string' ||
-            !uuidPattern.test(role.id) ||
-            typeof role.code !== 'string' ||
-            !/^[A-Z][A-Z0-9_]{0,63}$/.test(role.code) ||
-            typeof role.name !== 'string' ||
-            !role.name.trim() ||
-            role.name.length > 128 ||
-            typeof role.is_system !== 'boolean' ||
-            typeof role.protected !== 'boolean'
-          )
-            throw new Error('Invalid capability response');
-          const system = ['SUPER_ADMIN', 'KB_ADMIN', 'AUDIT_READONLY'].includes(
-            role.code,
-          );
-          if (system ? !role.is_system || !role.protected : role.is_system)
-            throw new Error('Invalid capability response');
-          return {
-            id: role.id,
-            schema_version: '1.0',
-            code: role.code,
-            name: role.name,
-            is_system: role.is_system,
-            protected: role.protected,
-          };
-        });
-        return {
-          subject_id: payload.subject_id,
-          application,
-          policy_version: payload.policy_version,
-          permission_codes: payload.permission_codes,
-          roles,
-        };
-      },
-    },
-    auth: {
-      async configuration(
-        application: 'chat' | 'admin',
-        signal: AbortSignal,
-      ): Promise<AuthConfiguration> {
-        const payload: unknown = await (
-          await authRequest('config', application, { signal })
-        ).json();
-        if (
-          !isRecord(payload) ||
-          (payload.mode !== 'local' &&
-            payload.mode !== 'platform' &&
-            payload.mode !== 'unavailable')
-        )
-          throw new Error('Invalid auth configuration');
-        return { mode: payload.mode };
-      },
-      async login(
-        application: 'chat' | 'admin',
-        credentials: LoginCredentials,
-        signal: AbortSignal,
-      ) {
-        return sessionResponse(
-          await authRequest('login', application, {
-            method: 'POST',
-            signal,
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(credentials),
-          }),
-          application,
-        );
-      },
-      async me(application: 'chat' | 'admin', signal: AbortSignal) {
-        return sessionResponse(
-          await authRequest('me', application, { signal }),
-          application,
-        );
-      },
-      async csrf(
-        application: 'chat' | 'admin',
-        signal: AbortSignal,
-      ): Promise<string> {
-        const payload: unknown = await (
-          await authRequest('csrf', application, { signal })
-        ).json();
-        if (
-          !isRecord(payload) ||
-          typeof payload.csrf_token !== 'string' ||
-          !/^[0-9a-f]{64}$/.test(payload.csrf_token)
-        )
-          throw new Error('Invalid CSRF response');
-        return payload.csrf_token;
-      },
-      async refresh(
-        application: 'chat' | 'admin',
-        csrf: string,
-        signal: AbortSignal,
-      ) {
-        return sessionResponse(
-          await authRequest('refresh', application, {
-            method: 'POST',
-            signal,
-            headers: { 'X-CSRF-Token': csrf },
-          }),
-          application,
-        );
-      },
-      async logout(
-        application: 'chat' | 'admin',
-        csrf: string,
-        signal: AbortSignal,
-      ): Promise<void> {
-        await authRequest('logout', application, {
-          method: 'POST',
-          signal,
-          headers: { 'X-CSRF-Token': csrf },
-        });
-      },
-    },
     providers: {
       async list(
         query: {

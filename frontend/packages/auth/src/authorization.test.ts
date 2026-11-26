@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest';
 
-import { createApiClient } from './index';
+import { createAuthApi } from './index';
 
 const SUBJECT = '12345678-1234-4321-8123-123456789abc';
 function capabilities() {
@@ -17,7 +17,7 @@ function client(payload: unknown) {
     .fn<typeof fetch>()
     .mockResolvedValue(new Response(JSON.stringify(payload)));
   return {
-    api: createApiClient('https://api.example/backend/', fetcher),
+    api: createAuthApi('https://api.example/backend/', fetcher),
     fetcher,
   };
 }

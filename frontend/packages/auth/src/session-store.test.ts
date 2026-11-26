@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { createApiClient, createSessionStore } from './index';
+import { createAuthApi, createSessionStore } from './index';
 
 function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), {
@@ -50,7 +50,7 @@ describe('trusted cookie session lifecycle', () => {
         return json(session());
       });
       const store = createSessionStore(
-        createApiClient('https://api.example/', fetcher),
+        createAuthApi('https://api.example/', fetcher),
         'chat',
       );
       await store.restore();
@@ -79,7 +79,7 @@ describe('trusted cookie session lifecycle', () => {
       return json(path.endsWith('/config') ? { mode: 'local' } : session());
     });
     const store = createSessionStore(
-      createApiClient('https://api.example/', fetcher),
+      createAuthApi('https://api.example/', fetcher),
       'chat',
     );
     const pending = store.restore();
@@ -106,7 +106,7 @@ describe('trusted cookie session lifecycle', () => {
       return json(path.endsWith('/config') ? { mode: 'local' } : original);
     });
     const store = createSessionStore(
-      createApiClient('https://api.example/', fetcher),
+      createAuthApi('https://api.example/', fetcher),
       'chat',
     );
     await store.restore();
@@ -130,7 +130,7 @@ describe('trusted cookie session lifecycle', () => {
       .fn<typeof fetch>()
       .mockResolvedValue(json({ mode: 'unavailable' }));
     const store = createSessionStore(
-      createApiClient('https://api.example/backend/', fetcher),
+      createAuthApi('https://api.example/backend/', fetcher),
       'chat',
       async (operation) => operation(),
     );
@@ -150,7 +150,7 @@ describe('trusted cookie session lifecycle', () => {
       .mockResolvedValueOnce(json(capabilities()))
       .mockResolvedValueOnce(new Response(null, { status: 204 }));
     const store = createSessionStore(
-      createApiClient('https://api.example/backend/', fetcher),
+      createAuthApi('https://api.example/backend/', fetcher),
       'chat',
       async (operation) => operation(),
     );
@@ -177,7 +177,7 @@ describe('trusted cookie session lifecycle', () => {
       .mockResolvedValueOnce(json(session()))
       .mockResolvedValueOnce(json(capabilities()));
     const store = createSessionStore(
-      createApiClient('https://api.example/', fetcher),
+      createAuthApi('https://api.example/', fetcher),
       'chat',
       async (operation) => operation(),
     );
@@ -215,7 +215,7 @@ describe('trusted cookie session lifecycle', () => {
       throw new Error('Unexpected authentication call');
     });
     const store = createSessionStore(
-      createApiClient('https://api.example/', fetcher),
+      createAuthApi('https://api.example/', fetcher),
       'chat',
       async (operation) => operation(),
     );
@@ -253,7 +253,7 @@ describe('trusted cookie session lifecycle', () => {
       }
       throw new Error('Unexpected authentication call');
     });
-    const client = createApiClient('https://api.example/', fetcher);
+    const client = createAuthApi('https://api.example/', fetcher);
     const first = createSessionStore(client, 'chat', coordinate);
     const second = createSessionStore(client, 'chat', coordinate);
     await Promise.all([first.restore(), second.restore()]);
@@ -275,7 +275,7 @@ describe('trusted cookie session lifecycle', () => {
       .mockResolvedValueOnce(json(session()))
       .mockResolvedValueOnce(json(capabilities()));
     const store = createSessionStore(
-      createApiClient('https://api.example/', fetcher),
+      createAuthApi('https://api.example/', fetcher),
       'chat',
       async (operation) => operation(),
     );
@@ -311,7 +311,7 @@ describe('trusted cookie session lifecycle', () => {
       }
       throw new Error('Unexpected authentication call');
     });
-    const client = createApiClient('https://api.example/', fetcher);
+    const client = createAuthApi('https://api.example/', fetcher);
     const first = createSessionStore(client, 'chat', coordinate);
     const second = createSessionStore(client, 'chat', coordinate);
     await Promise.all([first.restore(), second.restore()]);
@@ -334,7 +334,7 @@ describe('trusted cookie session lifecycle', () => {
         }),
     );
     const store = createSessionStore(
-      createApiClient('https://api.example/', fetcher),
+      createAuthApi('https://api.example/', fetcher),
       'chat',
       async (operation) => operation(),
     );
@@ -354,7 +354,7 @@ describe('trusted cookie session lifecycle', () => {
       .fn<typeof fetch>()
       .mockResolvedValueOnce(json(session('admin')));
     const store = createSessionStore(
-      createApiClient('https://api.example/', fetcher),
+      createAuthApi('https://api.example/', fetcher),
       'chat',
       async (operation) => operation(),
     );

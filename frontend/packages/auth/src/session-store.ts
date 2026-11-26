@@ -1,12 +1,9 @@
+import { HttpError } from '@enterprise-rag/http';
 import type { SessionCredentials, SessionState } from '@enterprise-rag/shared';
 
-import { HttpError } from './index';
-import type { AuthSessionResponse, createApiClient } from './index';
+import type { AuthApi } from './client';
+import type { AuthSessionResponse } from './types';
 
-type SessionClient = Pick<
-  ReturnType<typeof createApiClient>,
-  'auth' | 'authorization'
->;
 type SessionCoordinator = <T>(
   operation: () => Promise<T>,
   signal: AbortSignal,
@@ -17,7 +14,7 @@ interface Snapshot {
 }
 
 export function createSessionStore(
-  api: SessionClient,
+  api: AuthApi,
   application: 'chat' | 'admin',
   coordinator?: SessionCoordinator,
 ) {

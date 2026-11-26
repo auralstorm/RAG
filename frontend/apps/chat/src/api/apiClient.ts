@@ -1,6 +1,6 @@
-import { createApiClient } from '@enterprise-rag/api-client';
+import { createAuthApi } from '@enterprise-rag/auth';
 
-export const apiClient = createApiClient(
+export const apiClient = createAuthApi(
   new URL(
     import.meta.env.VITE_API_BASE_URL || '/backend/',
     window.location.origin,

@@ -168,9 +168,9 @@ importers:
       '@ant-design/x-markdown':
         specifier: 2.10.0
         version: 2.10.0(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
-      '@enterprise-rag/api-client':
+      '@enterprise-rag/auth':
         specifier: workspace:*
-        version: link:../../packages/api-client
+        version: link:../../packages/auth
       '@enterprise-rag/shared':
         specifier: workspace:*
         version: link:../../packages/shared
@@ -198,9 +198,6 @@ importers:
       '@enterprise-rag/http':
         specifier: workspace:*
         version: link:../http
-      '@enterprise-rag/shared':
-        specifier: workspace:*
-        version: link:../shared
 
   frontend/packages/api-codegen:
     devDependencies:
@@ -215,6 +212,18 @@ importers:
         version: 5.9.3
 
   frontend/packages/api-contracts: {}
+
+  frontend/packages/auth:
+    dependencies:
+      '@enterprise-rag/api-contracts':
+        specifier: workspace:*
+        version: link:../api-contracts
+      '@enterprise-rag/http':
+        specifier: workspace:*
+        version: link:../http
+      '@enterprise-rag/shared':
+        specifier: workspace:*
+        version: link:../shared
 
   frontend/packages/http:
     dependencies:

@@ -2,7 +2,7 @@ import { useEffect, useSyncExternalStore } from 'react';
 import type { DataRouter } from 'react-router';
 
 import { apiClient } from '@chat/api/apiClient';
-import { createSessionStore } from '@enterprise-rag/api-client';
+import { createSessionStore } from '@enterprise-rag/auth';
 
 import { App } from './App';
 
