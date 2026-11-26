@@ -1,5 +1,9 @@
 import { expect, test } from '@playwright/test';
 
+// TODO(R2/R3): 旧 Admin 供应商 CRUD 页面用例。新 Admin 模板无对应业务页面，待 Provider 管理界面随
+// 真实业务落地后按新实现重写。
+test.skip(true, 'Admin 供应商管理页面未落地，旧 e2e 用例待 R2/R3 重写');
+
 test('Provider management handles CRUD, masked credentials, failures and responsive layouts', async ({
   browser,
 }, testInfo) => {

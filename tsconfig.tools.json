@@ -10,8 +10,6 @@
   "include": [
     "vitest.config.ts",
     "frontend/tests",
-    "frontend/e2e",
-    "frontend/packages/*/src",
-    "frontend/apps/*/src"
+    "frontend/e2e"
   ]
 }

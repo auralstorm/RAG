@@ -1,6 +1,7 @@
+import { fileURLToPath } from 'node:url';
+
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vitest/config';
-import { fileURLToPath } from 'node:url';
 
 export default defineConfig({
   plugins: [react()],
@@ -16,6 +17,7 @@ export default defineConfig({
   },
   test: {
     include: ['frontend/**/*.test.{ts,tsx}'],
+    exclude: ['**/_backup/**'],
     environment: 'jsdom',
     // Large component libraries make one worker per CPU expensive on CI runners.
     maxWorkers: 2,
