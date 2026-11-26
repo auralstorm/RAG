@@ -1,11 +1,7 @@
 import { Link, Navigate, Outlet } from 'react-router';
 
-import {
-  SessionBoundary,
-  SessionLogoutButton,
-} from '@chat/app/session';
+import { SessionBoundary, SessionLogoutButton } from '@chat/app/session';
 import { AccessScreen } from '@enterprise-rag/ui';
-
 
 export function RequireSession() {
   return (

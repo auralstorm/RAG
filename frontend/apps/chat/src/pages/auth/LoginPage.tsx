@@ -11,7 +11,6 @@ import { useLogin } from '@chat/modules/auth';
 import type { LoginAction } from '@chat/modules/auth';
 import { AccessScreen } from '@enterprise-rag/ui';
 
-
 import { ChatLoginForm } from './components/ChatLoginForm';
 
 interface LoginPageProps {

@@ -239,7 +239,9 @@ export function createAuthApi(
       },
       async me(application, signal) {
         return sessionResponse(
-          await (await http.request(`auth/${application}/me`, { signal })).json(),
+          await (
+            await http.request(`auth/${application}/me`, { signal })
+          ).json(),
           application,
         );
       },

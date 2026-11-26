@@ -40,7 +40,10 @@ export function createHttpClient(
       credentials: 'include',
       cache: 'no-store',
       signal: init.signal
-        ? AbortSignal.any([init.signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS)])
+        ? AbortSignal.any([
+            init.signal,
+            AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+          ])
         : AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
     if (!response.ok) throw await responseError(response);

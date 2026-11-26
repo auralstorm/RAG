@@ -150,9 +150,7 @@ describe.each([
   },
 );
 
-it.each([
-  [ChatApp, createChatRoutes],
-] as const)(
+it.each([[ChatApp, createChatRoutes]] as const)(
   'does not expose developer preview routes in production',
   async (App, createRoutes) => {
     vi.stubEnv('DEV', false);

@@ -3,7 +3,8 @@ import type {
   IamComponents,
 } from '@enterprise-rag/api-contracts';
 
-export type AuthSessionResponse = ApiComponents['schemas']['AuthSessionResponse'];
+export type AuthSessionResponse =
+  ApiComponents['schemas']['AuthSessionResponse'];
 export type LoginCredentials = ApiComponents['schemas']['LoginCredentials'];
 export type AuthConfiguration = ApiComponents['schemas']['AuthConfiguration'];
 export type CapabilityView = ApiComponents['schemas']['CapabilityView'];

@@ -15,7 +15,9 @@ export function SessionProvider({
 }) {
   return (
     <SessionActionsContext.Provider value={actions ?? { mode: 'unavailable' }}>
-      <SessionContext.Provider value={state}>{children}</SessionContext.Provider>
+      <SessionContext.Provider value={state}>
+        {children}
+      </SessionContext.Provider>
     </SessionActionsContext.Provider>
   );
 }

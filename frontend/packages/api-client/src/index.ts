@@ -58,10 +58,12 @@ export type IngestionFailure =
 export type IngestionProgress =
   KnowledgeComponents['schemas']['IngestionProgress'];
 export type IndexVersion = KnowledgeComponents['schemas']['IndexVersion'];
-export type IndexPublication = KnowledgeComponents['schemas']['IndexPublication'];
+export type IndexPublication =
+  KnowledgeComponents['schemas']['IndexPublication'];
 export type RetrievalSelection =
   RetrievalComponents['schemas']['RetrievalSelection'];
-export type RetrievalFilters = RetrievalComponents['schemas']['RetrievalFilters'];
+export type RetrievalFilters =
+  RetrievalComponents['schemas']['RetrievalFilters'];
 export type RetrievalResult = RetrievalComponents['schemas']['RetrievalResult'];
 export type RetrievedChunk = RetrievalComponents['schemas']['RetrievedChunk'];
 export type RetrievalDiagnostics =
@@ -194,10 +196,7 @@ export function createApiClient(
 
   async function adminCsrf(signal?: AbortSignal): Promise<string> {
     const payload: unknown = await (
-      await privateRequest(
-        'auth/admin/csrf',
-        signal ? { signal } : {},
-      )
+      await privateRequest('auth/admin/csrf', signal ? { signal } : {})
     ).json();
     if (
       !isRecord(payload) ||
