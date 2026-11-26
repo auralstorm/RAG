@@ -1,0 +1,102 @@
+# Foundation 架构重构方案评审纪要
+
+评审对象：[Foundation Architecture Refactoring v1.0](../refactor/Foundation%20Architecture%20Refactoring%20v1.0.md)
+评审日期：2026-11-26；目标分支：`refactor/admin-pro-components`；状态：**评审结论，尚未落地为代码**。
+
+评审口径：对照真实源码、测试、工程配置与后端鉴权实现逐条核验，不逐行审计业务页面。本文记录方案中已核实成立的结论、失实与遗漏项、组件去留判断、风险与待拍板事项；实际实现以源码、锁文件和验证证据为准。
+
+## 1. 总体判断
+
+方案方向成立：不推倒重来，先理顺 HTTP、Auth、Permissions、Contracts 底层边界，再让 Chat/Admin 在稳定基础层上继续开发。文档对 api-client 职责混杂、Admin 模板遗留、Chat 跨包源码 include 等核心问题的定位基本准确。
+
+需要修正的主要问题：R0 的"测试脱节"范围被低估；部分配置路径与组件清单失实；个别拆分粒度超前于现存消费面。下文按"已核实成立 / 失实遗漏 / 组件去留 / 风险待拍板 / 执行顺序"分列。
+
+## 2. 已核实成立的结论
+
+| 编号 | 方案断言 | 核验证据 |
+|---|---|---|
+| V1 | api-client 单文件承载 HTTP + Auth + Permissions + Provider CRUD + DTO | `packages/api-client/src/index.ts` 内 HTTP 传输、错误解析、auth、authorization、providers 方法与响应校验交织；`generated/` 8 个类型文件、4 个测试文件归属混杂 |
+| V2 | shared 内全部是认证域类型，无通用工具 | `packages/shared/src/session.ts`：SessionState / SessionCredentials / SessionActions / UNCONNECTED_SESSION；`index.ts` 另导出 ApplicationId / applicationLabels |
+| V3 | ui 混入认证状态与权限判断 | `packages/ui/src/SessionBoundary.tsx` 同时承担 Provider、Context、hooks、`requiredPermission` 权限判断与状态展示 |
+| V4 | Admin 独立 axios + 模板 Demo API + 启动拉取用户 | `apps/admin/src/utils/request.ts` 自建 axios 实例；`stores/initialState.ts` 的 `bootstrapInitialState`；`services/ant-design-pro/` 下 `/api/currentUser`、`/api/login/account`、`/api/login/outLogin`、`/api/notices`、`/api/rule`、`/api/login/captcha`；`access.ts` 基于 `currentUser.access` |
+| V5 | Chat 直接依赖 api-client 的 `createApiClient` / `createSessionStore` | 现存 apps 对 api-client 仅两处导入：`chat/src/api/apiClient.ts`、`chat/src/app/ConnectedApp.tsx` |
+| V6 | codegen 输出绑定在 api-client/generated，应独立到 contracts | `packages/api-codegen/src/generate.mjs` 写死输出 `frontend/packages/api-client/src/generated/` |
+| V7 | Chat tsconfig 跨包纳入其他包源码编译 | `apps/chat/tsconfig.app.json` 的 `include` 含 `../../packages/ui/src`、`../../packages/shared/src`、`../../packages/api-client/src` |
+| V8 | 两端会话不可擅自合并 | 后端 cookie 名 `er_{application}_{access|refresh}`，按 chat/admin 分端签发、校验与清除（`backend/app/modules/iam/api/routes.py`） |
+
+## 3. 失实与遗漏（需修正方案）
+
+| 编号 | 问题 | 核验结果与修正 |
+|---|---|---|
+| F1 | 测试脱节范围被低估 | 除方案点名的 `tests/applications.test.tsx`、`tests/login.test.tsx` 外，`tests/routing.test.tsx:5-7` 同样引用不存在的 `@admin/api/apiClient`、`@admin/app/App`、`@admin/routes/routes`。R0 必须纳入。 |
+| F2 | e2e 用例已与新 Admin 脱节 | `e2e/admin.spec.ts`、`e2e/providers.spec.ts` 面向旧 Admin DOM 选择器（"检查连接""可连接""打开开发预览""管理员账号"等），新模板页面已无对应元素。R0 不能只调 `playwright.config.ts` 配置，用例本身需改造或先跳过。 |
+| F3 | vitest 配置路径写错 | 方案 R0 表写 `frontend/vitest.config.ts`，实际配置在仓库根 `./vitest.config.ts`，`@admin`/`@chat` 别名也在根配置内。 |
+| F4 | ui 边界组件清单不全 | `SessionBoundary.tsx` 内还导出 `SessionProvider`、`useSessionState`、`useSessionActions`、`SessionStatusProps`。R2 迁移 Auth React 适配层时这些需一并归位，方案只列了 SessionBoundary / SessionLogoutButton。 |
+| F5 | ESLint 边界规则已有雏形，非从零建立 | 现有 `eslint.config.js` 已落地：Chat 禁依赖 Admin、Admin 禁依赖 Chat、公共包禁依赖 App（对应 ARC-001/002/003）；应用禁引 `**/packages/*/src/**`（部分 ARC-004）。剩余需补的是包内分层、循环依赖、统一 HTTP 入口等条目。 |
+| F6 | 跨包源码 include 漏了根 tools 配置一层 | R3 只点了 Chat `tsconfig.app.json`；`tsconfig.tools.json` 的 `include` 同样把 `frontend/packages/*/src`、`frontend/apps/*/src` 全量纳入根 typecheck，属同类问题，需一并处理。 |
+| F7 | "清理根级业务包依赖"表述笼统 | 根 `package.json` devDependencies 挂了 `@enterprise-rag/shared`、`@enterprise-rag/ui`，但根工具源码（vitest/eslint/tools tsconfig）未直接 import，疑似历史遗留。移除前需先跑 typecheck 确认不依赖 pnpm 提升，不可直接删。 |
+
+## 4. 公共 UI 组件去留清单
+
+| 现有组件 | 处理 | 依据与前置条件 |
+|---|---|---|
+| `CredentialForm` | **删除**，登录表单由各 App 自行实现 | 现存唯一活消费方是 `chat/src/pages/auth/LoginPage.tsx` 密码登录分支；`tests/login.test.tsx` 的字段断言也绑在其渲染结果上。删除属"先迁后删"，见 4.1。 |
+| `SessionBoundary` | 移出 ui，归入 Auth React 适配层 | 涉及认证状态、权限判断与路由保护，不属于纯展示。 |
+| `SessionLogoutButton` | 改造为接收 `onLogout` 的纯展示按钮后可留 ui；否则迁 Auth 适配层 | 当前还读 `useSessionState` 判断匿名/checking 隐藏；改造后显隐判断上移到调用方（App 守卫/菜单）。 |
+| `AccessScreen` | 保留在 ui | 纯展示组件，props 仅 title/description/children/footer，只读 antd theme token，不碰 session、不发请求。 |
+| 其他基础 UI | 保留，前提是不依赖认证状态与业务 API | 后续在 ui 内新增组件需遵守 ARC-006。 |
+
+### 4.1 删除 CredentialForm 的前置顺序
+
+1. 在 Chat 内新建 `pages/auth/components/ChatLoginForm.tsx`，一并迁移表单行为：AbortController 卸载中止、防重复提交、密码字段重置、错误态、提交中 loading；只搬 JSX 会丢失这些交互。
+2. `chat/LoginPage.tsx` 改引用本地表单；`ui/src/index.ts` 移除 CredentialForm 导出。
+3. `login.test.tsx` 断言绑定的可访问性标识（`平台账号` / `密码` / 按钮 `aria-label="登录"`）在表单内迁后需保留，测试再按本地表单微调。
+4. `SessionCredentials` 类型随认证类型迁到 auth 包，ChatLoginForm 从 auth 引类型，不再经 shared/ui。
+5. Admin 重做登录页时直接写 `pages/auth/components/AdminLoginForm.tsx`，不回填 ui。
+
+### 4.2 登录页与认证能力的归属边界
+
+- **归 App**：登录页面、登录表单、登录交互、页面跳转、菜单展示；Chat 简洁业务登录，Admin 可扩展 MFA / SSO / 验证码等差异化交互。
+- **归公共 auth**：登录/登出 API 调用、Session 恢复与刷新、401 过期处理、并发 Session 刷新协调、跨标签页同步、当前认证状态管理。
+- 不要因为登录页独立，就把认证机制复制到两个 App。
+
+## 5. 风险与待拍板事项
+
+| 编号 | 事项 | 说明与建议 |
+|---|---|---|
+| R1 | 拆分粒度超前于现存消费面 | 现存线上代码对 api-client 仅用到 `createApiClient` + `createSessionStore`；Provider CRUD 与大部分 generated DTO 当前无调用方（仅 `_backup` 旧代码出现过）。providers 迁移方向成立，但属无消费方半成品，建议降级优先级，不为其提前建目录或补方法。 |
+| R2 | 新包命名与导出契约需先定死 | 方案 R1 示意 `@enterprise-rag/http`、`@enterprise-rag/auth`，并注明命名迁移时再定。建议在 R1 前锁定包名、`exports` 出口与类型归属，避免 R1/R2 反复改导入路径。 |
+| R3 | http 与 auth 强耦合，不宜并行 | `index.ts` 内 HTTP 传输与 Auth/Authorization 实现交织，session-store 又依赖 auth 客户端。R1、R2 应连续提交，避免中间态出现 Chat 双请求路径。 |
+| R4 | 旧 api-client 包删除时机 | 必须等 Chat 单一消费路径切到新 http/auth 后再删；拆分期新旧并存，不双写。 |
+| R5 | 会话隔离需固化为约束 | 已核实后端按 application 分端签 cookie，建议把"auth 包保留 application 维度、禁止合并两端会话实例"写进 ARC 规则；共用 auth 包不等于共用会话实例。 |
+
+## 6. 冗余与克制提醒
+
+- shared 包迁空后即取消，不为保留而保留；剩余无业务工具再逐步沉淀。
+- 业务 API 不提前抽公共包：Provider API 先归 Admin，Conversation API 先归 Chat。
+- event-client（R4）只做设计预留，不建空接口、不做 WebSocket/SSE 统一抽象层；确有需要时再扩展。
+- 不借本次治理更换 React / Vite / Ant Design / React Router 等已选技术栈。
+- `_backup/admin-2026-11-26` 确认无构建与运行引用后，连同 git 跟踪一并 `git rm` 清理；历史版本由 Git 提交保留。
+
+## 7. 后端会话隔离依据
+
+- 鉴权路由按 `/{application}/...` 组织：`config`、`login`、`me`、`csrf`、`refresh`、`logout`。
+- 访问/刷新 cookie 按应用分端命名：`er_{application}_access`、`er_{application}_refresh`，`HttpOnly`、`SameSite=Strict`，登出时按端清除。
+- 因此 Chat 与 Admin 的会话在后端天然隔离；auth 封装必须透传 application 标识，不提供"合并两端会话"的接口。
+
+## 8. 建议执行顺序调整
+
+1. **R0 基线修复（P0）**：补进 `routing.test.tsx` 与两个 e2e 用例的处理，先把测试修绿；核对备份目录无引用后清理。CI 绿后再动包拆分。
+2. **R1 HTTP + Contracts（P0）**：拆出 HTTP 传输层与错误模型，迁移契约类型；Chat/Admin 所有请求走统一 HTTP 入口，业务 API 不进 HTTP 包。
+3. **R2 Auth + Permissions（P0，紧接 R1）**：迁移 session-store 核心实现、认证类型、授权客户端；Chat 切到新 auth，Admin 接入统一认证状态与权限判断。
+4. **R3 UI + 工程边界（P1）**：清理 ui 认证职责、shared 迁空后处置、跨包 include 收敛、根冗余依赖核实后清理、ESLint 补强边界规则。
+5. **R4 Event + 工程质量（P1）**：仅做事件层设计预留与 CI 边界检查，不落地空包。
+
+每阶段至少执行：`pnpm install`、`pnpm lint`、`pnpm typecheck`、`pnpm test`、`pnpm build`、`pnpm exec playwright test`。R1/R2 需补充：HTTP 超时与取消、401/403 分流、Session 过期恢复、并发刷新、Refresh 失败、Logout 与 Refresh 并发、刷新后恢复登录、跨标签页同步、权限变化后的访问控制。
+
+## 9. 待确认事项
+
+- 新包最终命名（http / auth / permissions / api-contracts）与 `exports` 出口。
+- Admin 登录页迁移到 `pages/auth/` 后，`routes/meta.ts`、`AppLayout` 的 `loginPath` 与守卫 redirect 的同步调整方案。
+- 根 `package.json` 对 shared/ui 的 workspace 依赖是否可移除（以 typecheck 解析结果为准）。
+- 无现存消费方的 Provider CRUD 与 generated DTO，是随 R1 迁移还是延后到 Admin 业务接口落地时再处理。
