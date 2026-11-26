@@ -11,14 +11,15 @@ function fallbackMessage(status: number): string {
   return '暂时无法登录，请稍后重试或联系管理员。';
 }
 
-/** 将登录接口失败归一为通知文案：保留可理解原因与请求编号。 */
+/** 将登录接口失败归一为通知文案；面向用户，不暴露请求编号。 */
 export function describeLoginError(error: unknown): LoginErrorNotice {
   if (error instanceof HttpError) {
     const title = error.status === 429 ? '登录过于频繁' : '登录失败';
-    const base = error.message || fallbackMessage(error.status);
-    const description = error.requestId
-      ? `${base}（请求编号：${error.requestId}）`
-      : base;
+    // 401 统一使用模糊的凭据错误提示，不透传后端笼统的“请先登录”。
+    const description =
+      error.status === 401
+        ? fallbackMessage(401)
+        : error.message || fallbackMessage(error.status);
     return { title, description };
   }
   return { title: '登录失败', description: fallbackMessage(0) };

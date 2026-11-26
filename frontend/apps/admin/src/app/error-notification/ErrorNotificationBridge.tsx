@@ -43,13 +43,9 @@ export function ErrorNotificationBridge() {
       if (lastShown !== undefined && now - lastShown < DEDUP_WINDOW_MS) return;
       recentKeys.set(dedupKey, now);
 
-      const description = error.requestId
-        ? `${error.message}（请求编号：${error.requestId}）`
-        : error.message;
-
       notification[type]({
         title,
-        description,
+        description: error.message,
         placement: 'topRight',
         duration: 4.5,
         key: dedupKey,
