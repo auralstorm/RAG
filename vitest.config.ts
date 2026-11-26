@@ -29,7 +29,7 @@ export default defineConfig({
   },
   test: {
     include: ['frontend/**/*.test.{ts,tsx}'],
-    exclude: ['**/_backup/**'],
+    exclude: ['**/_backup/**', '**/node_modules/**'],
     environment: 'jsdom',
     // Large component libraries make one worker per CPU expensive on CI runners.
     maxWorkers: 2,
