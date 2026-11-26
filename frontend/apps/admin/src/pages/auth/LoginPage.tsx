@@ -21,7 +21,7 @@ interface LoginPageProps {
 export function LoginPage({ onLogin }: LoginPageProps) {
   const session = useSessionState();
   const actions = useSessionActions();
-  const { handleLogin, isSubmitting, hasError } = useLogin(onLogin);
+  const { handleLogin, isSubmitting } = useLogin(onLogin);
   const hasPasswordLogin =
     actions.mode === 'local' || actions.mode === 'platform';
 
@@ -44,13 +44,6 @@ export function LoginPage({ onLogin }: LoginPageProps) {
       ) : null}
       {!onLogin && !hasPasswordLogin ? (
         <Alert type="info" showIcon title="企业登录暂未开放，请联系管理员。" />
-      ) : null}
-      {hasError ? (
-        <Alert
-          type="error"
-          showIcon
-          title="暂时无法登录，请重试或联系管理员。"
-        />
       ) : null}
       {hasPasswordLogin ? (
         <AdminLoginForm
