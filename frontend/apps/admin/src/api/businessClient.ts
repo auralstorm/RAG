@@ -1,6 +1,5 @@
+import { notifyHttpError } from '@admin/app/error-notification';
 import { createApiClient } from '@enterprise-rag/api-client';
-
-import { notifyHttpError } from '@/app/error-notification';
 
 const baseUrl = new URL(
   import.meta.env.VITE_API_BASE_URL || '/backend/',

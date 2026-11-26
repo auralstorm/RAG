@@ -5,14 +5,13 @@ import { HelmetProvider } from 'react-helmet-async';
 import { RouterProvider } from 'react-router';
 import type { DataRouter } from 'react-router';
 
+import { ErrorNotificationBridge } from '@admin/app/error-notification';
+import { ErrorBoundary, OfflineBanner } from '@admin/components';
+import useGlobalStyles from '@admin/global.style';
 import { UNCONNECTED_SESSION } from '@enterprise-rag/shared';
 import type { SessionActions, SessionState } from '@enterprise-rag/shared';
 
 import { SessionProvider } from './session';
-
-import { ErrorNotificationBridge } from '@/app/error-notification';
-import { ErrorBoundary, OfflineBanner } from '@/components';
-import useGlobalStyles from '@/global.style';
 
 const queryClient = new QueryClient();
 

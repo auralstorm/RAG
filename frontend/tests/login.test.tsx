@@ -1,14 +1,43 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter } from 'react-router';
+import { createMemoryRouter, MemoryRouter } from 'react-router';
 import { describe, expect, it, vi } from 'vitest';
 
+import { App as AdminApp } from '@admin/app/App';
+import { createAdminRoutes } from '@admin/routes';
 import { AppProviders as ChatProviders } from '@chat/app/AppProviders';
 import { SessionProvider } from '@chat/app/session';
 import { LoginPage as ChatLoginPage } from '@chat/pages/auth/LoginPage';
 
 describe('login forms', () => {
-  // TODO(R2): Admin 接入统一 Auth 与平台登录页后恢复本用例；旧 Admin 登录表单测试随模板替换失效。
-  it.skip('requires admin credentials and does not persist the password', () => {});
+  it('submits Admin platform credentials and clears the password after success', async () => {
+    const onLogin = vi.fn().mockResolvedValue(undefined);
+    const router = createMemoryRouter(createAdminRoutes(), {
+      initialEntries: ['/user/login'],
+    });
+    render(
+      <AdminApp
+        router={router}
+        session={{ status: 'anonymous' }}
+        actions={{ mode: 'platform', login: onLogin }}
+      />,
+    );
+    await screen.findByRole('heading', { level: 1, name: '登录管理后台' });
+    fireEvent.change(screen.getByLabelText('平台账号'), {
+      target: { value: 'platform-admin' },
+    });
+    fireEvent.change(screen.getByLabelText('密码', { exact: true }), {
+      target: { value: 'transient-admin-password' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: '登录' }));
+    await waitFor(() => expect(onLogin).toHaveBeenCalledTimes(1));
+    expect(onLogin.mock.calls[0]?.[0]).toEqual({
+      username: 'platform-admin',
+      password: 'transient-admin-password',
+    });
+    await waitFor(() =>
+      expect(screen.getByLabelText('密码', { exact: true })).toHaveValue(''),
+    );
+  });
 
   it('keeps successful SSO initiation separate from an authenticated session', async () => {
     const onLogin = vi.fn().mockResolvedValue(undefined);

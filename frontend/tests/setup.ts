@@ -2,6 +2,12 @@ import '@testing-library/jest-dom/vitest';
 import { cleanup } from '@testing-library/react';
 import { afterEach, vi } from 'vitest';
 
+declare global {
+  const __APP_VERSION__: string;
+  const __REACT_VERSION__: string;
+  const __VITE_VERSION__: string;
+}
+
 // jsdom does not lay out elements. Real resize behavior is checked in a browser.
 vi.stubGlobal(
   'ResizeObserver',

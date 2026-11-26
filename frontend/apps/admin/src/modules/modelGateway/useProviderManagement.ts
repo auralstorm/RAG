@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 
+import { businessClient } from '@admin/api/businessClient';
+import { useSessionState } from '@admin/app/session';
 import {
   HttpError,
   type ProviderAdminView,
@@ -8,9 +10,6 @@ import {
 } from '@enterprise-rag/api-client';
 
 import { useProviderList, type ProviderListQuery } from './useProviderList';
-
-import { businessClient } from '@/api/businessClient';
-import { useSessionState } from '@/app/session';
 
 export interface ProviderFormValues {
   readonly name: string;
@@ -30,6 +29,9 @@ export function useProviderManagement() {
     session.status === 'authenticated'
       ? session.authorization.policyVersion
       : undefined;
+  const canManage =
+    session.status === 'authenticated' &&
+    session.authorization.permissionCodes.includes('provider.manage');
   const [query, setQuery] = useState<ProviderListQuery>({
     page: 1,
     page_size: 20,
@@ -66,7 +68,7 @@ export function useProviderManagement() {
     operation: (signal: AbortSignal) => Promise<unknown>,
     after?: () => void,
   ) {
-    if (pending.current || !policyVersion || accessDenied) return;
+    if (pending.current || !policyVersion || !canManage || accessDenied) return;
     pending.current = true;
     const controller = new AbortController();
     mutation.current = controller;
@@ -94,7 +96,7 @@ export function useProviderManagement() {
   }
 
   function save(values: ProviderFormValues) {
-    if (!policyVersion || !editor || !values.confirm) return;
+    if (!policyVersion || !canManage || !editor || !values.confirm) return;
     const common: CreateProvider = {
       name: values.name.trim(),
       provider_type: values.provider_type,
@@ -123,7 +125,7 @@ export function useProviderManagement() {
   }
 
   function changeStatus(provider: ProviderAdminView) {
-    if (!policyVersion) return;
+    if (!policyVersion || !canManage) return;
     const payload: UpdateProvider = {
       expected_policy_version: policyVersion,
       expected_config_version: provider.config_version,
@@ -137,7 +139,7 @@ export function useProviderManagement() {
   }
 
   function remove(provider: ProviderAdminView) {
-    if (!policyVersion) return;
+    if (!policyVersion || !canManage) return;
     return write(
       (signal) =>
         businessClient.providers.delete(
@@ -162,9 +164,9 @@ export function useProviderManagement() {
     setQuery,
     busy,
     accessDenied,
-    editor: !accessDenied ? editor : null,
+    editor: canManage && !accessDenied ? editor : null,
     openEditor: (provider?: ProviderAdminView) => {
-      if (!accessDenied && !pending.current)
+      if (!accessDenied && canManage && !pending.current)
         setEditor(provider ? { provider } : {});
     },
     closeEditor,
@@ -172,5 +174,6 @@ export function useProviderManagement() {
     save,
     changeStatus,
     remove,
+    canManage,
   };
 }

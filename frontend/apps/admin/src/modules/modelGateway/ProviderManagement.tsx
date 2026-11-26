@@ -23,7 +23,7 @@ interface ProviderSearch {
 
 export function ProviderManagement() {
   const management = useProviderManagement();
-  const { state, query, busy, editor } = management;
+  const { state, query, busy, editor, canManage } = management;
   const columns: ProColumns<ProviderAdminView>[] = [
     {
       title: '供应商名称',
@@ -111,40 +111,46 @@ export function ProviderManagement() {
       width: 200,
       render: (_: unknown, provider: ProviderAdminView) => (
         <Space size={0} wrap>
-          <Button
-            type="link"
-            disabled={busy}
-            onClick={() => management.openEditor(provider)}
-          >
-            编辑
-          </Button>
-          <Popconfirm
-            title={
-              provider.status === 'ACTIVE' ? '停用此供应商？' : '启用此供应商？'
-            }
-            description="状态变更会影响后续调用。"
-            okText="确认"
-            cancelText="取消"
-            disabled={busy}
-            onConfirm={() => management.changeStatus(provider)}
-          >
-            <Button type="link" disabled={busy}>
-              {provider.status === 'ACTIVE' ? '停用' : '启用'}
-            </Button>
-          </Popconfirm>
-          <Popconfirm
-            title="删除此供应商？"
-            description="删除后将停用并从列表移除，历史配置仍会保留。"
-            okText="删除"
-            cancelText="取消"
-            okButtonProps={{ danger: true }}
-            disabled={busy}
-            onConfirm={() => management.remove(provider)}
-          >
-            <Button type="link" danger disabled={busy}>
-              删除
-            </Button>
-          </Popconfirm>
+          {canManage ? (
+            <>
+              <Button
+                type="link"
+                disabled={busy}
+                onClick={() => management.openEditor(provider)}
+              >
+                编辑
+              </Button>
+              <Popconfirm
+                title={
+                  provider.status === 'ACTIVE'
+                    ? '停用此供应商？'
+                    : '启用此供应商？'
+                }
+                description="状态变更会影响后续调用。"
+                okText="确认"
+                cancelText="取消"
+                disabled={busy}
+                onConfirm={() => management.changeStatus(provider)}
+              >
+                <Button type="link" disabled={busy}>
+                  {provider.status === 'ACTIVE' ? '停用' : '启用'}
+                </Button>
+              </Popconfirm>
+              <Popconfirm
+                title="删除此供应商？"
+                description="删除后将停用并从列表移除，历史配置仍会保留。"
+                okText="删除"
+                cancelText="取消"
+                okButtonProps={{ danger: true }}
+                disabled={busy}
+                onConfirm={() => management.remove(provider)}
+              >
+                <Button type="link" danger disabled={busy}>
+                  删除
+                </Button>
+              </Popconfirm>
+            </>
+          ) : null}
         </Space>
       ),
     },
@@ -201,17 +207,21 @@ export function ProviderManagement() {
           }));
           management.refresh();
         }}
-        toolBarRender={() => [
-          <Button
-            key="create"
-            type="primary"
-            icon={<PlusOutlined aria-hidden="true" />}
-            disabled={busy}
-            onClick={() => management.openEditor()}
-          >
-            新建供应商
-          </Button>,
-        ]}
+        toolBarRender={() =>
+          canManage
+            ? [
+                <Button
+                  key="create"
+                  type="primary"
+                  icon={<PlusOutlined aria-hidden="true" />}
+                  disabled={busy}
+                  onClick={() => management.openEditor()}
+                >
+                  新建供应商
+                </Button>,
+              ]
+            : []
+        }
         pagination={{
           current: query.page,
           pageSize: query.page_size,

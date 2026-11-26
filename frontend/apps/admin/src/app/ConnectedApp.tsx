@@ -1,11 +1,10 @@
 import { useEffect, useSyncExternalStore } from 'react';
 import type { DataRouter } from 'react-router';
 
+import { authClient } from '@admin/api/authClient';
 import { createSessionStore } from '@enterprise-rag/auth';
 
 import { App } from './App';
-
-import { authClient } from '@/api/authClient';
 
 const sessionStore = createSessionStore(authClient, 'admin');
 

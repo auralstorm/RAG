@@ -1,9 +1,8 @@
 import { App, Button, Form, Input } from 'antd';
 import { useEffect, useRef, useState } from 'react';
 
+import { describeLoginError } from '@admin/modules/auth';
 import type { SessionCredentials } from '@enterprise-rag/shared';
-
-import { describeLoginError } from '@/modules/auth';
 
 export function AdminLoginForm({
   onLogin,

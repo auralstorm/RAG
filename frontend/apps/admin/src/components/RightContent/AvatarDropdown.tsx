@@ -2,10 +2,10 @@ import { LogoutOutlined, SkinOutlined } from '@ant-design/icons';
 import type { MenuProps } from 'antd';
 import type React from 'react';
 
-import HeaderDropdown from '../HeaderDropdown';
+import { useSessionActions } from '@admin/app/session';
+import { useInitialStateStore } from '@admin/stores/initialState';
 
-import { useSessionActions } from '@/app/session';
-import { useInitialStateStore } from '@/stores/initialState';
+import HeaderDropdown from '../HeaderDropdown';
 
 type GlobalHeaderRightProps = {
   children?: React.ReactNode;

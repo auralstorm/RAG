@@ -4,7 +4,7 @@ export interface AppRouteMeta {
   path: string;
   name?: string;
   icon?: string;
-  /** 权限标识，待管理端业务权限码落地后按会话 permissionCodes 过滤 */
+  /** 服务端操作权限码；用于菜单和路由体验层过滤，后端仍是最终授权点。 */
   access?: string;
   /** false = 不套 ProLayout（对齐原 Umi 路由配置 layout: false） */
   layout?: boolean;
@@ -26,7 +26,7 @@ export const routes: AppRouteMeta[] = [
       {
         path: '/user/login',
         name: 'login',
-        lazy: () => import('@/pages/auth/LoginPage'),
+        lazy: () => import('@admin/pages/auth/LoginPage'),
       },
     ],
   },
@@ -34,7 +34,8 @@ export const routes: AppRouteMeta[] = [
     path: '/dashboard',
     name: '仪表盘',
     icon: 'dashboard',
-    lazy: () => import('@/pages/dashboard/DashboardPage'),
+    access: 'dashboard.read',
+    lazy: () => import('@admin/pages/dashboard/DashboardPage'),
   },
   {
     path: '/admin',
@@ -44,12 +45,17 @@ export const routes: AppRouteMeta[] = [
       {
         path: '/admin/providers',
         name: '模型供应商',
-        lazy: () => import('@/pages/providers/ProviderPage'),
+        access: 'provider.read',
+        lazy: () => import('@admin/pages/providers/ProviderPage'),
       },
     ],
   },
   { path: '/', redirect: '/dashboard' },
-  { path: '/*', layout: false, lazy: () => import('@/pages/exception/404') },
+  {
+    path: '/*',
+    layout: false,
+    lazy: () => import('@admin/pages/exception/404'),
+  },
 ];
 
 export type { LazyExoticComponent };

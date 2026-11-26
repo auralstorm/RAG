@@ -19,8 +19,7 @@ export default defineConfig(() => ({
   },
   resolve: {
     alias: {
-      '@': fileURLToPath(new URL('./src', import.meta.url)),
-      '@root': fileURLToPath(new URL('.', import.meta.url)),
+      '@admin': fileURLToPath(new URL('./src', import.meta.url)),
     },
   },
   css: {

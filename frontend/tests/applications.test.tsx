@@ -8,6 +8,8 @@ import {
 import { createMemoryRouter } from 'react-router';
 import { describe, expect, it } from 'vitest';
 
+import { App as AdminApp } from '@admin/app/App';
+import { createAdminRoutes } from '@admin/routes';
 import { App as ChatApp } from '@chat/app/App';
 import { AppProviders } from '@chat/app/AppProviders';
 import { ChatPage } from '@chat/modules/chat';
@@ -23,7 +25,6 @@ const mockReplySource = {
   },
 };
 
-// TODO(R2): Admin 接入统一 Auth 与平台路由后补充管理端 application 用例；旧 Admin 测试随模板替换失效。
 describe.each([
   ['员工端', ChatApp, '登录企业知识助手', createChatRoutes],
 ] as const)('%s application', (_label, App, title, createRoutes) => {
@@ -45,6 +46,16 @@ describe.each([
     ).toBeVisible();
     expect(screen.getByRole('main')).toBeInTheDocument();
   });
+});
+
+it('redirects Admin to its own platform login page', async () => {
+  const router = createMemoryRouter(createAdminRoutes(), {
+    initialEntries: ['/dashboard'],
+  });
+  render(<AdminApp router={router} />);
+  await screen.findByRole('heading', { level: 1, name: '登录管理后台' });
+  expect(router.state.location.pathname).toBe('/user/login');
+  expect(screen.getByRole('main')).toBeInTheDocument();
 });
 
 it('shows the unavailable interface state with submission disabled', async () => {

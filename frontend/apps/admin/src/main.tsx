@@ -4,10 +4,10 @@ import 'dayjs/locale/zh-cn';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 
-import '@/global.less';
-import '@root/tailwind.css';
-import { ConnectedApp } from '@/app/ConnectedApp';
-import { router } from '@/routes';
+import '@admin/global.less';
+import '../tailwind.css';
+import { ConnectedApp } from '@admin/app/ConnectedApp';
+import { router } from '@admin/routes';
 
 dayjs.extend(relativeTime);
 dayjs.locale('zh-cn');

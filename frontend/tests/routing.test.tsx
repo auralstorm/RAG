@@ -8,9 +8,6 @@ import type { SessionState } from '@enterprise-rag/shared';
 
 import { waitForRouter } from './router';
 
-// TODO(R2): Admin 权限访问控制用例待 Admin 接入统一 Auth/Permissions 后重写。
-it.skip('uses operation permissions for Admin access', () => {});
-
 it('leaves Chat accessible without a KB grant', async () => {
   const session: SessionState = {
     status: 'authenticated',
@@ -26,10 +23,6 @@ it('leaves Chat accessible without a KB grant', async () => {
   await screen.findByRole('heading', { name: '新对话' });
 }, 15_000);
 
-// TODO(R2): Admin 权限撤销后卸载受保护 UI 的用例待重写。
-it.skip('unmounts Admin content when current permissions are revoked', () => {});
-
-// TODO(R2): Admin 路由访问控制用例待 Admin 接入统一 Auth/Permissions 后补充。
 describe.each([
   ['Chat', ChatApp, createChatRoutes, '/chat', '新对话'],
 ] as const)(

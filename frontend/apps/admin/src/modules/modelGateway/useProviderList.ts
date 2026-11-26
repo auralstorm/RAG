@@ -1,8 +1,7 @@
 import { useEffect, useState } from 'react';
 
+import { businessClient } from '@admin/api/businessClient';
 import { HttpError, type ProviderAdminView } from '@enterprise-rag/api-client';
-
-import { businessClient } from '@/api/businessClient';
 
 export interface ProviderListQuery {
   readonly page: number;

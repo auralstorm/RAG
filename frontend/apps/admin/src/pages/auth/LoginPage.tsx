@@ -1,18 +1,17 @@
 import { Alert, Button } from 'antd';
 import { Navigate } from 'react-router';
 
-import { AccessScreen } from '@enterprise-rag/ui';
-
-import { AdminLoginForm } from './components/AdminLoginForm';
-
 import {
   SessionBoundary,
   SessionLogoutButton,
   useSessionActions,
   useSessionState,
-} from '@/app/session';
-import { useLogin } from '@/modules/auth';
-import type { LoginAction } from '@/modules/auth';
+} from '@admin/app/session';
+import { useLogin } from '@admin/modules/auth';
+import type { LoginAction } from '@admin/modules/auth';
+import { AccessScreen } from '@enterprise-rag/ui';
+
+import { AdminLoginForm } from './components/AdminLoginForm';
 
 interface LoginPageProps {
   readonly onLogin?: LoginAction;

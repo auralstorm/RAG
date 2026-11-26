@@ -24,9 +24,9 @@ export function buildMenuData(
 
     result.push({
       path: item.path,
-      name: item.name,
+      ...(item.name ? { name: item.name } : {}),
       icon: resolveIcon(item.icon),
-      children,
+      ...(children ? { children } : {}),
     });
   }
   return result;

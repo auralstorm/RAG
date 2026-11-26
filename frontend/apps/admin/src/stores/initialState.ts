@@ -1,6 +1,7 @@
 import type { Settings as LayoutSettings } from '@ant-design/pro-components';
-import defaultSettings from '@root/config/defaultSettings';
 import { create } from 'zustand';
+
+import defaultSettings from '../../config/defaultSettings';
 
 export interface InitialState {
   settings: Partial<LayoutSettings>;

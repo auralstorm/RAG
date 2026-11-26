@@ -3,10 +3,18 @@ import type React from 'react';
 import { useMemo } from 'react';
 import { Link, Outlet, useLocation } from 'react-router';
 
-import { AvatarDropdown, DocLink, Footer, VersionDropdown } from '@/components';
-import { buildMenuData } from '@/routes/menuData';
-import { routes } from '@/routes/meta';
-import { useInitialStateStore } from '@/stores/initialState';
+import { useSessionState } from '@admin/app/session';
+import {
+  AvatarDropdown,
+  DocLink,
+  Footer,
+  VersionDropdown,
+} from '@admin/components';
+import { buildMenuData } from '@admin/routes/menuData';
+import { routes } from '@admin/routes/meta';
+import { useInitialStateStore } from '@admin/stores/initialState';
+
+const EMPTY_PERMISSION_CODES: readonly string[] = [];
 
 const AppLayout: React.FC = () => {
   const location = useLocation();
@@ -14,8 +22,17 @@ const AppLayout: React.FC = () => {
   const settings = useInitialStateStore((s) => s.settings);
   const settingDrawerOpen = useInitialStateStore((s) => s.settingDrawerOpen);
   const setInitialState = useInitialStateStore((s) => s.setInitialState);
+  const session = useSessionState();
+  const permissionCodes =
+    session.status === 'authenticated'
+      ? session.authorization.permissionCodes
+      : EMPTY_PERMISSION_CODES;
+  const accessMap = useMemo(
+    () => Object.fromEntries(permissionCodes.map((code) => [code, true])),
+    [permissionCodes],
+  );
 
-  const menuData = useMemo(() => buildMenuData(routes, {}), []);
+  const menuData = useMemo(() => buildMenuData(routes, accessMap), [accessMap]);
 
   const logo = (settings as { logo?: string }).logo;
 
@@ -23,7 +40,7 @@ const AppLayout: React.FC = () => {
     <ProLayout
       route={{ path: '/', children: menuData as unknown as never[] }}
       location={location}
-      title={settings.title}
+      title={settings.title ?? 'EnterpriseRag Admin'}
       logo={logo}
       siderWidth={256}
       menuItemRender={(item, dom) =>

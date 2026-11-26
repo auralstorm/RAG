@@ -6,34 +6,41 @@ import {
   type RouteObject,
 } from 'react-router';
 
-import { routes, type AppRouteMeta } from './meta';
-import { RequireSession } from './RouteBoundary';
+import AppLayout from '@admin/layouts/AppLayout';
+import Loading from '@admin/loading';
 
-import AppLayout from '@/layouts/AppLayout';
-import Loading from '@/loading';
+import { routes, type AppRouteMeta } from './meta';
+import { RequirePermission, RequireSession } from './RouteBoundary';
 
 function renderElement(meta: AppRouteMeta): ReactNode {
+  let element: ReactNode;
   if (meta.redirect) {
-    return <Navigate to={meta.redirect} replace />;
-  }
-  if (meta.lazy) {
+    element = <Navigate to={meta.redirect} replace />;
+  } else if (meta.lazy) {
     const Comp = lazy(meta.lazy);
-    return (
+    element = (
       <Suspense fallback={<Loading />}>
         <Comp />
       </Suspense>
     );
+  } else if (meta.routes) {
+    // 分组父级无独立页面，渲染 Outlet 以承载子路由
+    element = <Outlet />;
+  } else {
+    element = null;
   }
-  // 分组父级无独立页面，渲染 Outlet 以承载子路由
-  if (meta.routes) return <Outlet />;
-  return null;
+  return meta.access ? (
+    <RequirePermission permission={meta.access}>{element}</RequirePermission>
+  ) : (
+    element
+  );
 }
 
 function toRoutes(meta: AppRouteMeta[]): RouteObject[] {
   return meta.map((item) => ({
     path: item.path,
     element: renderElement(item),
-    children: item.routes ? toRoutes(item.routes) : undefined,
+    ...(item.routes ? { children: toRoutes(item.routes) } : {}),
   }));
 }
 
@@ -49,17 +56,20 @@ function splitTopLevel(meta: AppRouteMeta[]) {
   return { bare, layout };
 }
 
-const { bare, layout } = splitTopLevel(routes);
+export function createAdminRoutes(): RouteObject[] {
+  const { bare, layout } = splitTopLevel(routes);
+  return [
+    ...toRoutes(bare),
+    {
+      element: <RequireSession />,
+      children: [
+        {
+          element: <AppLayout />,
+          children: toRoutes(layout),
+        },
+      ],
+    },
+  ];
+}
 
-export const router = createBrowserRouter([
-  ...toRoutes(bare),
-  {
-    element: <RequireSession />,
-    children: [
-      {
-        element: <AppLayout />,
-        children: toRoutes(layout),
-      },
-    ],
-  },
-]);
+export const router = createBrowserRouter(createAdminRoutes());

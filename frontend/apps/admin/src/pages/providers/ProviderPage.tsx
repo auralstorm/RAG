@@ -1,6 +1,6 @@
 import { PageContainer } from '@ant-design/pro-components/layout';
 
-import { PROVIDER_PAGE, ProviderManagement } from '@/modules/modelGateway';
+import { PROVIDER_PAGE, ProviderManagement } from '@admin/modules/modelGateway';
 
 export function ProviderPage() {
   return (

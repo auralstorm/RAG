@@ -1,0 +1,105 @@
+import '@testing-library/jest-dom/vitest';
+import { render, screen } from '@testing-library/react';
+import { createMemoryRouter } from 'react-router';
+import { describe, expect, it, vi } from 'vitest';
+
+import { App } from '@admin/app/App';
+
+import { RequirePermission } from './RouteBoundary';
+
+import { createAdminRoutes } from './index';
+
+describe('admin route permissions', () => {
+  it('renders allowed pages and removes them after permission revocation', async () => {
+    vi.stubGlobal('__APP_VERSION__', '0.1.0');
+    vi.stubGlobal('__REACT_VERSION__', '19.3.1');
+    vi.stubGlobal('__VITE_VERSION__', '8.3.6');
+    const router = createMemoryRouter(
+      [
+        {
+          path: '/protected',
+          element: (
+            <RequirePermission permission="dashboard.read">
+              <div data-testid="protected-admin-content">
+                Protected admin content
+              </div>
+            </RequirePermission>
+          ),
+        },
+      ],
+      {
+        initialEntries: ['/protected'],
+      },
+    );
+    const { rerender } = render(
+      <App
+        router={router}
+        session={{
+          status: 'authenticated',
+          subjectId: 'fixture-subject',
+          canAccessApplication: true,
+          authorization: {
+            policyVersion: 'p1',
+            permissionCodes: ['dashboard.read'],
+          },
+        }}
+      />,
+    );
+    expect(await screen.findByTestId('protected-admin-content')).toBeVisible();
+    rerender(
+      <App
+        router={router}
+        session={{
+          status: 'authenticated',
+          subjectId: 'fixture-subject',
+          canAccessApplication: true,
+          authorization: { policyVersion: 'p2', permissionCodes: [] },
+        }}
+      />,
+    );
+    expect(
+      await screen.findByRole('heading', { name: '暂无访问权限' }),
+    ).toBeVisible();
+    expect(
+      screen.queryByTestId('protected-admin-content'),
+    ).not.toBeInTheDocument();
+  });
+
+  it.each([
+    [
+      'account without a role',
+      {
+        status: 'authenticated' as const,
+        subjectId: 'fixture-subject',
+        canAccessApplication: true,
+        authorization: { policyVersion: 'p1', permissionCodes: [] },
+      },
+    ],
+    [
+      'account without Admin application access',
+      {
+        status: 'authenticated' as const,
+        subjectId: 'fixture-subject',
+        canAccessApplication: false,
+        authorization: {
+          policyVersion: 'p1',
+          permissionCodes: ['dashboard.read'],
+        },
+      },
+    ],
+  ])('denies %s from protected Admin routes', async (_label, session) => {
+    vi.stubGlobal('__APP_VERSION__', '0.1.0');
+    vi.stubGlobal('__REACT_VERSION__', '19.3.1');
+    vi.stubGlobal('__VITE_VERSION__', '8.3.6');
+    const router = createMemoryRouter(createAdminRoutes(), {
+      initialEntries: ['/dashboard'],
+    });
+    render(<App router={router} session={session} />);
+    expect(
+      await screen.findByRole('heading', { name: '暂无访问权限' }),
+    ).toBeVisible();
+    expect(
+      screen.queryByRole('heading', { name: '仪表盘' }),
+    ).not.toBeInTheDocument();
+  });
+});
