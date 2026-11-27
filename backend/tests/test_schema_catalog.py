@@ -46,6 +46,8 @@ def test_internal_identity_and_policy_schemas_are_not_exported_to_frontend() -> 
         "/api/v1/admin/users/{user_id}/roles",
         "/api/v1/admin/kb-access/{kb_id}",
         "/api/v1/admin/kb-access/{kb_id}/{grant_id}",
+        "/api/v1/chat/conversations",
+        "/api/v1/chat/conversations/{conversation_id}",
         *(
             f"/api/v1/auth/{{application}}/{action}"
             for action in ("config", "login", "me", "csrf", "refresh", "logout")

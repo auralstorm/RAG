@@ -349,6 +349,42 @@ export interface paths {
     readonly patch?: never;
     readonly trace?: never;
   };
+  readonly '/api/v1/chat/conversations': {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    /** List Conversations */
+    readonly get: operations['list_conversations_api_v1_chat_conversations_get'];
+    readonly put?: never;
+    /** Create */
+    readonly post: operations['create_api_v1_chat_conversations_post'];
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly '/api/v1/chat/conversations/{conversation_id}': {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    /** Get */
+    readonly get: operations['get_api_v1_chat_conversations__conversation_id__get'];
+    readonly put?: never;
+    readonly post?: never;
+    /** Delete */
+    readonly delete: operations['delete_api_v1_chat_conversations__conversation_id__delete'];
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
   readonly '/health/live': {
     readonly parameters: {
       readonly query?: never;
@@ -575,6 +611,44 @@ export interface components {
        */
       readonly confirm: true;
       readonly expected_policy_version: components['schemas']['PolicyVersion'];
+    };
+    /** Conversation */
+    readonly Conversation: {
+      readonly created_at: components['schemas']['UtcTimestamp'];
+      /**
+       * Id
+       * Format: uuid
+       */
+      readonly id: string;
+      /**
+       * Schema Version
+       * @default 1.0
+       * @constant
+       */
+      readonly schema_version: '1.0';
+      /** Title */
+      readonly title: string;
+      readonly updated_at: components['schemas']['UtcTimestamp'];
+    };
+    /** ConversationPageResponse */
+    readonly ConversationPageResponse: {
+      /** Items */
+      readonly items: readonly components['schemas']['Conversation'][];
+      /** Page */
+      readonly page: number;
+      /** Page Size */
+      readonly page_size: number;
+      /** Total */
+      readonly total: number;
+    };
+    /** ConversationResponse */
+    readonly ConversationResponse: {
+      readonly conversation: components['schemas']['Conversation'];
+    };
+    /** CreateConversation */
+    readonly CreateConversation: {
+      /** Title */
+      readonly title: string;
     };
     /** CreateModel */
     readonly CreateModel: {
@@ -5417,6 +5491,599 @@ export interface operations {
         content: {
           readonly 'application/json': components['schemas']['CapabilityView'];
         };
+      };
+      /** @description 请求格式不正确 */
+      readonly 400: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 请先登录 */
+      readonly 401: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 没有访问此资源的权限 */
+      readonly 403: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 请求的资源不存在 */
+      readonly 404: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 此资源不支持该请求方法 */
+      readonly 405: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 资源状态冲突，请刷新后重试 */
+      readonly 409: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 请求内容超过允许大小 */
+      readonly 413: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 不支持该内容类型 */
+      readonly 415: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 请求参数不合法 */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 请求过于频繁，请稍后重试 */
+      readonly 429: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 服务暂时无法完成请求 */
+      readonly 500: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 上游服务暂时不可用 */
+      readonly 502: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 服务暂时不可用 */
+      readonly 503: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 上游服务响应超时 */
+      readonly 504: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+    };
+  };
+  readonly list_conversations_api_v1_chat_conversations_get: {
+    readonly parameters: {
+      readonly query?: {
+        readonly page?: number;
+        readonly page_size?: number;
+      };
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ConversationPageResponse'];
+        };
+      };
+      /** @description 请求格式不正确 */
+      readonly 400: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 请先登录 */
+      readonly 401: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 没有访问此资源的权限 */
+      readonly 403: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 请求的资源不存在 */
+      readonly 404: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 此资源不支持该请求方法 */
+      readonly 405: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 资源状态冲突，请刷新后重试 */
+      readonly 409: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 请求内容超过允许大小 */
+      readonly 413: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 不支持该内容类型 */
+      readonly 415: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 请求参数不合法 */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 请求过于频繁，请稍后重试 */
+      readonly 429: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 服务暂时无法完成请求 */
+      readonly 500: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 上游服务暂时不可用 */
+      readonly 502: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 服务暂时不可用 */
+      readonly 503: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 上游服务响应超时 */
+      readonly 504: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+    };
+  };
+  readonly create_api_v1_chat_conversations_post: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly 'application/json': components['schemas']['CreateConversation'];
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 201: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ConversationResponse'];
+        };
+      };
+      /** @description 请求格式不正确 */
+      readonly 400: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 请先登录 */
+      readonly 401: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 没有访问此资源的权限 */
+      readonly 403: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 请求的资源不存在 */
+      readonly 404: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 此资源不支持该请求方法 */
+      readonly 405: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 资源状态冲突，请刷新后重试 */
+      readonly 409: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 请求内容超过允许大小 */
+      readonly 413: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 不支持该内容类型 */
+      readonly 415: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 请求参数不合法 */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 请求过于频繁，请稍后重试 */
+      readonly 429: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 服务暂时无法完成请求 */
+      readonly 500: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 上游服务暂时不可用 */
+      readonly 502: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 服务暂时不可用 */
+      readonly 503: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 上游服务响应超时 */
+      readonly 504: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+    };
+  };
+  readonly get_api_v1_chat_conversations__conversation_id__get: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path: {
+        readonly conversation_id: string;
+      };
+      readonly cookie?: never;
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ConversationResponse'];
+        };
+      };
+      /** @description 请求格式不正确 */
+      readonly 400: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 请先登录 */
+      readonly 401: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 没有访问此资源的权限 */
+      readonly 403: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 请求的资源不存在 */
+      readonly 404: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 此资源不支持该请求方法 */
+      readonly 405: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 资源状态冲突，请刷新后重试 */
+      readonly 409: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 请求内容超过允许大小 */
+      readonly 413: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 不支持该内容类型 */
+      readonly 415: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 请求参数不合法 */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 请求过于频繁，请稍后重试 */
+      readonly 429: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 服务暂时无法完成请求 */
+      readonly 500: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 上游服务暂时不可用 */
+      readonly 502: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 服务暂时不可用 */
+      readonly 503: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 上游服务响应超时 */
+      readonly 504: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+    };
+  };
+  readonly delete_api_v1_chat_conversations__conversation_id__delete: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path: {
+        readonly conversation_id: string;
+      };
+      readonly cookie?: never;
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 204: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content?: never;
       };
       /** @description 请求格式不正确 */
       readonly 400: {

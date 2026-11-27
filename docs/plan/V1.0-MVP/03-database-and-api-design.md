@@ -251,13 +251,11 @@ Chunk 内容可以按数据量和保留策略选择 PostgreSQL 保存或仅存�
 Trace、私有身份关联及 AuditEvent 的规范字段见 [Trace 与 AuditEvent 契约](../../api/trace-audit-contracts.md)。相关表的物理映射和保存规则按 P1/P5 验收。
 
 #### `conversations`
-- `id UUID PK`
-- `employee_id UUID FK`
-- `title VARCHAR(256)`
-- `status VARCHAR(24)`
-- `created_at, updated_at, deleted_at`
+- 当前物理表由迁移 `0010_conversations` 创建：`id UUID PK`、`owner_subject_id UUID FK users(id)`、`title VARCHAR(256)`、`created_at`、`updated_at`、`deleted_at`。
+- `owner_subject_id` 保存已认证主体对应的规范 `users.id`，不是来源身份 ID；所有列表、详情及删除查询在数据库条件中同时限定该 owner，删除采用软删除。
+- 消息与引用表仍按下方契约规划，尚未迁移；不能据此声称历史消息或引用已持久化。
 
-#### `chat_messages`
+#### `chat_messages`（规划中，尚未迁移）
 - `id UUID PK`
 - `conversation_id UUID FK`
 - `role VARCHAR(24)`：USER / ASSISTANT / SYSTEM
@@ -267,7 +265,7 @@ Trace、私有身份关联及 AuditEvent 的规范字段见 [Trace 与 AuditEven
 - `token_usage JSONB`
 - `created_at`
 
-#### `message_citations`
+#### `message_citations`（规划中，尚未迁移）
 - `id UUID PK`
 - `message_id UUID FK`
 - `document_id UUID`

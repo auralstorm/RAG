@@ -18,10 +18,12 @@ from app.api.v1.router import router as api_router
 from app.core.auditing import create_audit_service
 from app.core.authentication import create_iam_services
 from app.core.config import Settings, load_settings
+from app.core.conversations import create_conversation_service
 from app.core.model_gateway import create_model_gateway
 from app.core.model_registry import create_model_registry
 from app.core.provider_registry import create_provider_registry
 from app.modules.audit.api.routes import create_audit_router
+from app.modules.conversations.api.routes import create_conversation_router
 from app.modules.iam.api.rbac_routes import create_rbac_router
 from app.modules.iam.api.routes import create_auth_router
 from app.modules.model_gateway.api.model_routes import create_model_router
@@ -35,6 +37,7 @@ def create_app(settings: Settings | None = None, *, telemetry: OpenTelemetry | N
     monitor = InfrastructureMonitor(configuration, observer)
     iam = create_iam_services(configuration)
     sessions, rbac = iam.sessions, iam.rbac
+    conversations = create_conversation_service(configuration, rbac)
     providers, provider_calls = create_provider_registry(configuration, rbac)
     models = create_model_registry(configuration, rbac)
     gateway = create_model_gateway(configuration, models, provider_calls)
@@ -83,6 +86,12 @@ def create_app(settings: Settings | None = None, *, telemetry: OpenTelemetry | N
     application.add_middleware(RequestContextMiddleware, telemetry=observer)
     application.include_router(create_health_router(monitor.check))
     application.include_router(api_router)
+    application.include_router(
+        create_conversation_router(
+            conversations,
+            {"chat": configuration.auth_chat_origins, "admin": configuration.auth_admin_origins},
+        )
+    )
     application.include_router(
         create_auth_router(
             sessions,
