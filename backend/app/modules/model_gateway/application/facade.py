@@ -4,7 +4,7 @@ import asyncio
 from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from typing import Protocol
+from typing import Protocol, cast
 from uuid import UUID
 
 from pydantic import SecretStr
@@ -15,9 +15,11 @@ from app.modules.model_gateway.application.execution import ResolvedProviderCall
 from app.modules.model_gateway.application.invocation import (
     ModelCallRefusedError,
     prepare_model_call,
+    validate_model_delivery,
     validate_model_result,
 )
 from app.modules.model_gateway.domain.contracts import (
+    ChatOutput,
     ChatRequest,
     ModelCallFacts,
     ModelErrorCode,
@@ -65,8 +67,20 @@ class ModelCallExecutor(Protocol):
     ) -> ModelResponse: ...
 
 
+class ModelStreamExecutor(Protocol):
+    """Optional execution port implemented only by adapters that support Chat streaming."""
+
+    def stream(
+        self,
+        call: PreparedModelCall,
+        *,
+        credential: SecretStr,
+        proxy_url: SecretStr | None = None,
+    ) -> AsyncIterator[ModelStreamEvent]: ...
+
+
 class ModelGatewayFacade:
-    """Execute one non-streaming call from current server facts through a single approved adapter."""
+    """Execute one authorized call through a single approved adapter and durable reservation."""
 
     def __init__(
         self,
@@ -156,6 +170,141 @@ class ModelGatewayFacade:
             # the committed reservation continues occupying its slot until its deadline.
             await asyncio.shield(self.journal.finish(reservation, completion))
 
+    async def stream(self, token: str, request: ChatRequest) -> AsyncIterator[ModelStreamEvent]:
+        """Stream one Chat attempt, rechecking authority before each event is handed to the caller.
+
+        Consumers must buffer deltas until the Chat event contract validates a successful terminal;
+        this method does not make partially streamed provider output safe for browser delivery.
+        """
+        if not request.stream:
+            raise ModelCallRefusedError(ModelErrorCode.INVALID_REQUEST)
+        if not callable(getattr(self.executor, "stream", None)):
+            raise ModelCallRefusedError(ModelErrorCode.CAPABILITY_UNSUPPORTED)
+
+        initial = await self.facts.resolve(token, request)
+        call = prepare_model_call(request, initial.context, initial.facts, now=self.clock())
+        reservation = await self.journal.reserve(call)
+        started = False
+        terminal = False
+        completion = ModelCallCompletion(status="FAILED", error_code=ModelErrorCode.UNAVAILABLE)
+        sequence = 0
+        content: list[str] = []
+        usage = None
+        iterator: AsyncIterator[ModelStreamEvent] | None = None
+        try:
+            remaining = call.timeout_seconds - (self.clock() - call.prepared_at).total_seconds()
+            if remaining <= 0:
+                raise ModelCallRefusedError(ModelErrorCode.DEADLINE_EXCEEDED)
+            async with asyncio.timeout(remaining):
+                resolved = await self._resolve_secrets(token, call)
+                started = True
+                iterator = cast(ModelStreamExecutor, self.executor).stream(
+                    call,
+                    credential=resolved.credential,
+                    proxy_url=resolved.proxy_url,
+                )
+                async for event in iterator:
+                    if (
+                        event.request_id != request.request_id
+                        or event.trace_id != request.trace_id
+                        or event.model_id != call.model.id
+                        or event.config_version != call.model.config_version
+                        or event.sequence_no != sequence + 1
+                        or terminal
+                    ):
+                        raise ModelCallRefusedError(ModelErrorCode.INVALID_RESPONSE)
+
+                    current = await self.facts.refresh(token, call)
+                    validate_model_delivery(call, current.context, current.facts, now=self.clock())
+
+                    sequence = event.sequence_no
+                    if event.event_type == "delta":
+                        assert event.delta is not None
+                        content.append(event.delta)
+                    elif event.event_type == "completed":
+                        assert event.response is not None
+                        response = validate_model_result(
+                            call, event.response, current.context, current.facts, now=self.clock()
+                        )
+                        if not isinstance(response.output, ChatOutput) or response.output.content != "".join(content):
+                            raise ModelCallRefusedError(ModelErrorCode.INVALID_RESPONSE)
+                        usage = response.usage
+                        terminal = True
+                        completion = ModelCallCompletion(status="SUCCEEDED", usage=usage)
+                    else:
+                        assert event.failure is not None
+                        terminal = True
+                        usage = event.failure.usage
+                        completion = ModelCallCompletion(
+                            status="FAILED",
+                            error_code=event.failure.code,
+                            outcome_unknown=event.failure.outcome_unknown,
+                            usage=usage,
+                        )
+                        # The Adapter has already converted the provider failure to a safe terminal event.
+                        # Preserve it as the stream's terminal fact; the API layer decides its wire mapping.
+                    yield event
+
+                if not terminal:
+                    raise ModelCallRefusedError(ModelErrorCode.INVALID_RESPONSE)
+        except asyncio.CancelledError:
+            completion = ModelCallCompletion(
+                status="CANCELLED",
+                outcome_unknown=started and not terminal,
+                usage=usage,
+            )
+            raise
+        except GeneratorExit:
+            completion = ModelCallCompletion(
+                status="CANCELLED",
+                outcome_unknown=started and not terminal,
+                usage=usage,
+            )
+            raise
+        except ModelExecutionError as error:
+            completion = ModelCallCompletion(
+                status="FAILED",
+                error_code=error.failure.code,
+                outcome_unknown=error.failure.outcome_unknown,
+                usage=error.failure.usage or usage,
+            )
+            raise
+        except ModelCallRefusedError as error:
+            completion = ModelCallCompletion(
+                status="FAILED",
+                error_code=error.code,
+                outcome_unknown=started and not terminal,
+                usage=usage,
+            )
+            raise
+        except (AuthenticationDenied, AuthorizationDenied):
+            completion = ModelCallCompletion(
+                status="FAILED",
+                error_code=ModelErrorCode.ACCESS_DENIED,
+                outcome_unknown=started and not terminal,
+                usage=usage,
+            )
+            raise ModelCallRefusedError(ModelErrorCode.ACCESS_DENIED) from None
+        except Exception as error:
+            code = ModelErrorCode.DEADLINE_EXCEEDED if isinstance(error, TimeoutError) else ModelErrorCode.UNAVAILABLE
+            completion = ModelCallCompletion(
+                status="FAILED",
+                error_code=code,
+                outcome_unknown=started and not terminal,
+                usage=usage,
+            )
+            raise ModelExecutionError(
+                ModelFailure(code=code, retryable=False, outcome_unknown=completion.outcome_unknown, usage=usage)
+            ) from None
+        finally:
+            try:
+                if iterator is not None:
+                    close = getattr(iterator, "aclose", None)
+                    if close is not None:
+                        await asyncio.shield(close())
+            finally:
+                await asyncio.shield(self.journal.finish(reservation, completion))
+
     async def _resolve_secrets(self, token: str, call: PreparedModelCall) -> ResolvedProviderCall:
         resolved = await self.secrets.resolve_model_call(
             token,
@@ -192,4 +341,4 @@ class AuthenticatedModelGateway:
         return await self.facade.invoke(self.token, request)
 
     def stream(self, request: ChatRequest) -> AsyncIterator[ModelStreamEvent]:
-        raise ModelCallRefusedError(ModelErrorCode.CAPABILITY_UNSUPPORTED)
+        return self.facade.stream(self.token, request)

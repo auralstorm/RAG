@@ -229,6 +229,31 @@ def validate_model_result(
     return validate_model_response(call.request, response)
 
 
+def validate_model_delivery(
+    call: PreparedModelCall,
+    context: AccessContext | None,
+    current_facts: ModelCallFacts,
+    *,
+    now: datetime,
+) -> None:
+    """Recheck identity, model/provider state and configuration without taking another admission slot."""
+    current = _require_model_access(call.request, context, current_facts, now=now)
+    if now < call.prepared_at:
+        raise ModelCallRefusedError(ModelErrorCode.INVALID_RESPONSE)
+    if (current.subject_id, current.identity_id, current.purpose, current.environment) != (
+        call.context.subject_id,
+        call.context.identity_id,
+        call.context.purpose,
+        call.context.environment,
+    ):
+        raise ModelCallRefusedError(ModelErrorCode.ACCESS_DENIED)
+    if (
+        current_facts.provider.config_version != call.provider.config_version
+        or current_facts.model.vendor_model_key != call.model.vendor_model_key
+    ):
+        raise ModelCallRefusedError(ModelErrorCode.CONFIG_MISMATCH)
+
+
 def validate_model_stream(
     request: ChatRequest, events: tuple[ModelStreamEvent, ...], *, require_terminal: bool
 ) -> None:

@@ -1,6 +1,7 @@
 """Verify exact model/configuration, current invocation authority and safe provider output mapping."""
 
 import asyncio
+from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from uuid import UUID
@@ -232,6 +233,32 @@ class FakeModelCallExecutor:
         prepared = call
         return response(prepared.request)  # type: ignore[attr-defined]
 
+    async def stream(
+        self, call: PreparedModelCall, *, credential: SecretStr, proxy_url: SecretStr | None = None
+    ) -> AsyncIterator[ModelStreamEvent]:
+        self.calls.append(call)
+        self.credentials.append(credential.get_secret_value())
+        request = call.request
+        assert isinstance(request, ChatRequest)
+        yield ModelStreamEvent(
+            request_id=request.request_id,
+            trace_id=request.trace_id,
+            model_id=request.model_id,
+            config_version=request.config_version,
+            sequence_no=1,
+            event_type="delta",
+            delta="answer",
+        )
+        yield ModelStreamEvent(
+            request_id=request.request_id,
+            trace_id=request.trace_id,
+            model_id=request.model_id,
+            config_version=request.config_version,
+            sequence_no=2,
+            event_type="completed",
+            response=response(request),
+        )
+
 
 class FakeModelCallJournal:
     def __init__(self) -> None:
@@ -285,6 +312,189 @@ def test_model_gateway_facade_refuses_secret_context_and_configuration_mismatch_
 
     assert caught.value.code is ModelErrorCode.ACCESS_DENIED
     assert executor.calls == []
+
+
+@pytest.mark.anyio
+async def test_model_gateway_facade_streams_ordered_events_and_finishes_once() -> None:
+    request, context, facts = scenario()
+    assert isinstance(request, ChatRequest)
+    request = changed(request, stream=True)
+    authority = ModelCallAuthority(context=context, facts=facts)
+    provider = RegisteredProvider.model_validate({**facts.provider.model_dump(), "remarks": ""})
+    executor = FakeModelCallExecutor()
+    journal = FakeModelCallJournal()
+    events = [
+        event
+        async for event in ModelGatewayFacade(
+            FakeModelCallFactsSource(authority),
+            FakeModelCallSecretResolver(context, provider),
+            executor,
+            journal=journal,
+            clock=lambda: NOW,
+        ).stream("synthetic-session-token", request)
+    ]
+
+    assert [event.event_type for event in events] == ["delta", "completed"]
+    assert [event.sequence_no for event in events] == [1, 2]
+    assert journal.completions == [ModelCallCompletion(status="SUCCEEDED", usage=response(request).usage)]
+    assert len(journal.calls) == 1 and len(executor.calls) == 1
+
+
+@pytest.mark.anyio
+async def test_model_gateway_facade_stream_stops_before_next_event_after_revocation() -> None:
+    request, context, facts = scenario()
+    assert isinstance(request, ChatRequest)
+    request = changed(request, stream=True)
+    authority = ModelCallAuthority(context=context, facts=facts)
+    revoked = ModelCallAuthority(
+        context=context, facts=changed(facts, model=changed(facts.model, status=RegistryStatus.DISABLED))
+    )
+    source = FakeModelCallFactsSource(authority, revoked)
+    provider = RegisteredProvider.model_validate({**facts.provider.model_dump(), "remarks": ""})
+    journal = FakeModelCallJournal()
+
+    with pytest.raises(ModelCallRefusedError) as caught:
+        [
+            event
+            async for event in ModelGatewayFacade(
+                source,
+                FakeModelCallSecretResolver(context, provider),
+                FakeModelCallExecutor(),
+                journal=journal,
+                clock=lambda: NOW,
+            ).stream("synthetic-session-token", request)
+        ]
+
+    assert caught.value.code is ModelErrorCode.MODEL_DISABLED
+    assert journal.completions[0].status == "FAILED"
+
+
+@pytest.mark.anyio
+async def test_model_gateway_facade_stream_requires_explicit_terminal() -> None:
+    request, context, facts = scenario()
+    assert isinstance(request, ChatRequest)
+    request = changed(request, stream=True)
+    authority = ModelCallAuthority(context=context, facts=facts)
+
+    class EofExecutor(FakeModelCallExecutor):
+        async def stream(
+            self, call: PreparedModelCall, *, credential: SecretStr, proxy_url: SecretStr | None = None
+        ) -> AsyncIterator[ModelStreamEvent]:
+            yield ModelStreamEvent(
+                request_id=call.request.request_id,
+                trace_id=call.request.trace_id,
+                model_id=call.request.model_id,
+                config_version=call.request.config_version,
+                sequence_no=1,
+                event_type="delta",
+                delta="answer",
+            )
+
+    provider = RegisteredProvider.model_validate({**facts.provider.model_dump(), "remarks": ""})
+    journal = FakeModelCallJournal()
+    with pytest.raises(ModelCallRefusedError) as caught:
+        [
+            event
+            async for event in ModelGatewayFacade(
+                FakeModelCallFactsSource(authority),
+                FakeModelCallSecretResolver(context, provider),
+                EofExecutor(),
+                journal=journal,
+                clock=lambda: NOW,
+            ).stream("synthetic-session-token", request)
+        ]
+    assert caught.value.code is ModelErrorCode.INVALID_RESPONSE
+    assert journal.completions[0].outcome_unknown is True
+
+
+@pytest.mark.anyio
+async def test_model_gateway_facade_stream_preserves_safe_provider_failure_terminal() -> None:
+    request, context, facts = scenario()
+    assert isinstance(request, ChatRequest)
+    request = changed(request, stream=True)
+    authority = ModelCallAuthority(context=context, facts=facts)
+    provider = RegisteredProvider.model_validate({**facts.provider.model_dump(), "remarks": ""})
+
+    class FailedExecutor(FakeModelCallExecutor):
+        async def stream(
+            self, call: PreparedModelCall, *, credential: SecretStr, proxy_url: SecretStr | None = None
+        ) -> AsyncIterator[ModelStreamEvent]:
+            yield ModelStreamEvent(
+                request_id=call.request.request_id,
+                trace_id=call.request.trace_id,
+                model_id=call.request.model_id,
+                config_version=call.request.config_version,
+                sequence_no=1,
+                event_type="failed",
+                failure=ModelFailure(code=ModelErrorCode.RATE_LIMITED, retryable=False, outcome_unknown=False),
+            )
+
+    journal = FakeModelCallJournal()
+    events = [
+        event
+        async for event in ModelGatewayFacade(
+            FakeModelCallFactsSource(authority),
+            FakeModelCallSecretResolver(context, provider),
+            FailedExecutor(),
+            journal=journal,
+            clock=lambda: NOW,
+        ).stream("synthetic-session-token", request)
+    ]
+    assert events[0].event_type == "failed"
+    assert journal.completions == [
+        ModelCallCompletion(status="FAILED", error_code=ModelErrorCode.RATE_LIMITED, outcome_unknown=False)
+    ]
+
+
+@pytest.mark.anyio
+async def test_model_gateway_facade_stream_cancellation_finishes_unknown_and_closes_upstream() -> None:
+    request, context, facts = scenario()
+    assert isinstance(request, ChatRequest)
+    request = changed(request, stream=True)
+    authority = ModelCallAuthority(context=context, facts=facts)
+    provider = RegisteredProvider.model_validate({**facts.provider.model_dump(), "remarks": ""})
+    started = asyncio.Event()
+    closed = asyncio.Event()
+
+    class BlockingExecutor(FakeModelCallExecutor):
+        async def stream(
+            self, call: PreparedModelCall, *, credential: SecretStr, proxy_url: SecretStr | None = None
+        ) -> AsyncIterator[ModelStreamEvent]:
+            try:
+                started.set()
+                await asyncio.Event().wait()
+                yield ModelStreamEvent(
+                    request_id=call.request.request_id,
+                    trace_id=call.request.trace_id,
+                    model_id=call.request.model_id,
+                    config_version=call.request.config_version,
+                    sequence_no=1,
+                    event_type="delta",
+                    delta="late",
+                )
+            finally:
+                closed.set()
+
+    journal = FakeModelCallJournal()
+    facade = ModelGatewayFacade(
+        FakeModelCallFactsSource(authority),
+        FakeModelCallSecretResolver(context, provider),
+        BlockingExecutor(),
+        journal=journal,
+        clock=lambda: NOW,
+    )
+
+    async def consume() -> None:
+        async for _ in facade.stream("synthetic-session-token", request):
+            pass
+
+    task = asyncio.create_task(consume())
+    await asyncio.wait_for(started.wait(), 1)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert closed.is_set()
+    assert journal.completions == [ModelCallCompletion(status="CANCELLED", outcome_unknown=True)]
 
 
 def test_model_gateway_facade_withholds_result_when_model_is_disabled_during_call() -> None:
