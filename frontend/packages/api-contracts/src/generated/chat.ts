@@ -206,6 +206,260 @@ export interface components {
        */
       readonly trace_id: string | null;
     };
+    /**
+     * ChatAnswerDelta
+     * @description 已经通过服务端正文发布检查的分段；允许空白 Token，不允许空段。
+     */
+    readonly ChatAnswerDelta: {
+      /**
+       * Conversation Id
+       * Format: uuid
+       */
+      readonly conversation_id: string;
+      /** Delta */
+      readonly delta: string;
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      readonly event_type: 'answer_delta';
+      /**
+       * Message Id
+       * Format: uuid
+       */
+      readonly message_id: string;
+      /**
+       * Schema Version
+       * @default 1.0
+       * @constant
+       */
+      readonly schema_version: '1.0';
+      /** Sequence No */
+      readonly sequence_no: number;
+      readonly trace_id: components['schemas']['TraceId'];
+    };
+    /**
+     * ChatCitation
+     * @description 当前可访问且绑定本消息的引用；客户端仍需等待完成事件确认回答。
+     */
+    readonly ChatCitation: {
+      readonly citation: components['schemas']['Citation'];
+      /**
+       * Conversation Id
+       * Format: uuid
+       */
+      readonly conversation_id: string;
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      readonly event_type: 'citation';
+      /**
+       * Message Id
+       * Format: uuid
+       */
+      readonly message_id: string;
+      /**
+       * Schema Version
+       * @default 1.0
+       * @constant
+       */
+      readonly schema_version: '1.0';
+      /** Sequence No */
+      readonly sequence_no: number;
+      readonly trace_id: components['schemas']['TraceId'];
+    };
+    /**
+     * ChatMessageComplete
+     * @description 服务端确认的终态；取消和拒答没有正文，不能将先前分段当作成功结果。
+     */
+    readonly ChatMessageComplete: {
+      /**
+       * Conversation Id
+       * Format: uuid
+       */
+      readonly conversation_id: string;
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      readonly event_type: 'message_complete';
+      readonly message: components['schemas']['Message'];
+      /**
+       * Message Id
+       * Format: uuid
+       */
+      readonly message_id: string;
+      /**
+       * Schema Version
+       * @default 1.0
+       * @constant
+       */
+      readonly schema_version: '1.0';
+      /** Sequence No */
+      readonly sequence_no: number;
+      readonly trace_id: components['schemas']['TraceId'];
+      readonly usage: components['schemas']['ModelUsage'];
+    };
+    /**
+     * ChatMessageStart
+     * @description 服务端已创建本次助手消息；不表示已经生成或交付回答。
+     */
+    readonly ChatMessageStart: {
+      /**
+       * Conversation Id
+       * Format: uuid
+       */
+      readonly conversation_id: string;
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      readonly event_type: 'message_start';
+      /**
+       * Message Id
+       * Format: uuid
+       */
+      readonly message_id: string;
+      /**
+       * Schema Version
+       * @default 1.0
+       * @constant
+       */
+      readonly schema_version: '1.0';
+      /** Sequence No */
+      readonly sequence_no: number;
+      readonly trace_id: components['schemas']['TraceId'];
+    };
+    /**
+     * ChatRetrievalStatus
+     * @description 只发布固定阶段名，不携带问题、片段正文、索引名或供应商信息。
+     */
+    readonly ChatRetrievalStatus: {
+      /**
+       * Conversation Id
+       * Format: uuid
+       */
+      readonly conversation_id: string;
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      readonly event_type: 'retrieval_status';
+      /**
+       * Message Id
+       * Format: uuid
+       */
+      readonly message_id: string;
+      /**
+       * Schema Version
+       * @default 1.0
+       * @constant
+       */
+      readonly schema_version: '1.0';
+      /** Sequence No */
+      readonly sequence_no: number;
+      /**
+       * Stage
+       * @enum {string}
+       */
+      readonly stage: 'retrieving' | 'reranking' | 'generating' | 'validating';
+      readonly trace_id: components['schemas']['TraceId'];
+    };
+    /**
+     * ChatStreamError
+     * @description 安全错误终态；retryable 供界面解释，绝不授权自动重放生成请求。
+     */
+    readonly ChatStreamError: {
+      readonly code: components['schemas']['ChatStreamErrorCode'];
+      /**
+       * Conversation Id
+       * Format: uuid
+       */
+      readonly conversation_id: string;
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      readonly event_type: 'error';
+      /**
+       * Message Id
+       * Format: uuid
+       */
+      readonly message_id: string;
+      /** Retryable */
+      readonly retryable: boolean;
+      /**
+       * Schema Version
+       * @default 1.0
+       * @constant
+       */
+      readonly schema_version: '1.0';
+      /** Sequence No */
+      readonly sequence_no: number;
+      readonly trace_id: components['schemas']['TraceId'];
+    };
+    /**
+     * ChatStreamErrorCode
+     * @enum {string}
+     */
+    readonly ChatStreamErrorCode:
+      | 'AUTHENTICATION_REQUIRED'
+      | 'ACCESS_DENIED'
+      | 'RATE_LIMITED'
+      | 'DEADLINE_EXCEEDED'
+      | 'INVALID_RESPONSE'
+      | 'SERVICE_UNAVAILABLE'
+      | 'INTERNAL_ERROR';
+    /** ModelCost */
+    readonly ModelCost: {
+      /** Amount */
+      readonly amount: number | string;
+      /** Currency */
+      readonly currency: string;
+      /**
+       * Schema Version
+       * @default 1.0
+       * @constant
+       */
+      readonly schema_version: '1.0';
+      /**
+       * Source
+       * @enum {string}
+       */
+      readonly source: 'REPORTED' | 'ESTIMATED';
+    };
+    /** ModelUsage */
+    readonly ModelUsage: {
+      /** @default null */
+      readonly cost: components['schemas']['ModelCost'] | null;
+      /** Input Tokens */
+      readonly input_tokens: number | null;
+      /** Output Tokens */
+      readonly output_tokens: number | null;
+      /**
+       * Schema Version
+       * @default 1.0
+       * @constant
+       */
+      readonly schema_version: '1.0';
+      readonly source: components['schemas']['UsageSource'];
+      /** Total Tokens */
+      readonly total_tokens: number | null;
+    };
+    readonly TraceId: string;
+    /**
+     * UsageSource
+     * @enum {string}
+     */
+    readonly UsageSource: 'REPORTED' | 'ESTIMATED' | 'UNAVAILABLE';
+    readonly ChatStreamEvent:
+      | components['schemas']['ChatMessageStart']
+      | components['schemas']['ChatRetrievalStatus']
+      | components['schemas']['ChatAnswerDelta']
+      | components['schemas']['ChatCitation']
+      | components['schemas']['ChatMessageComplete']
+      | components['schemas']['ChatStreamError'];
   };
   responses: never;
   parameters: never;

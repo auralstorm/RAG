@@ -23,3 +23,7 @@
 原数据库草案的 `employee_id` 后续通过显式 `SubjectBinding` 映射规范 User.id。`source_snapshot` 的业务数据对应 Citation 的完整版本与格式化定位。PDF 页码保留在 PDF 定位中，Markdown 和 DOCX 采用各自的原文位置。下载链接由将来的受权来源接口按需生成。
 
 数据库迁移、会话顺序与并发写入、删除清理、失效回答的呈现、SSE 协议与缓冲发布、反馈及来源访问按 P4 验收。
+
+## SSE 增量契约（2026-11-27）
+
+正式事件、顺序、终态、缓冲发布、断线回查和取消语义见 [Chat SSE 契约](chat-streaming.md)。事件 Schema 与前端类型已生成，协议纯规则不替代 P4 路由/持久化/当前授权和供应商流式验收。

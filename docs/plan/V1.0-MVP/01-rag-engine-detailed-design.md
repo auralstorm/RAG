@@ -329,15 +329,7 @@ Context Budget Manager 输入：
 
 ### 5.8 SSE 事件协议
 
-建议事件：
-- `message_start`: `message_id, trace_id`
-- `retrieval_status`: `stage`
-- `answer_delta`: `delta`
-- `citation`: `citation`
-- `message_complete`: `message_id, trace_id, usage, finish_reason`
-- `error`: `code, message, retryable`
-
-事件顺序和字段形成 API 契约；断线恢复策略由客户端携带 message / cursor 信息实现，第一期可先支持重新发起，不承诺无损续传。
+正式事件、顺序与载荷以 [Chat SSE 契约](../../api/chat-streaming.md) 及生成 Schema 为准。message_start/retrieval_status/answer_delta/citation/message_complete/error 绑定同一次消息；明确完成和连接中断。正文经引用、当前授权和持久完成确认后缓冲发布，生成 POST 不自动重放，断线回查已保存消息，不承诺无损续传。本地 Abort 与服务端取消分别确认；P4-05 实现路由和业务交付，不凭纯规则宣布实时链路通过。
 
 ## 6. Retriever Contract
 

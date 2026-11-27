@@ -20,6 +20,7 @@
 | [模型网关契约](model-gateway-contracts.md) | Provider/ModelConfig、私有凭据引用、固定模型请求/响应、当前许可/计量、重试与流事件语义 |
 | [模型 TypeScript 类型](../../frontend/packages/api-contracts/src/generated/models.ts) | 注册元数据和安全用量/错误；供应商路由、凭据、Prompt、内部请求/响应/事实不导出 |
 | [会话、消息与引用契约](chat-contracts.md) | 会话归属、消息状态、引用绑定及历史回答的当前证据检查 |
+| [Chat SSE 契约](chat-streaming.md) | 版本化事件、显式终态、缓冲发布、断线回查与取消语义 |
 | [Chat TypeScript 类型](../../frontend/packages/api-contracts/src/generated/chat.ts) | 会话、消息与引用公开视图 |
 | [Trace 与 AuditEvent 契约](trace-audit-contracts.md) | 阶段、可诊断指标、审计事件与受保护记录 |
 | [Trace 和 AuditEvent TypeScript 类型](../../frontend/packages/api-contracts/src/generated/observability.ts) | 技术诊断与授权审计视图 |
