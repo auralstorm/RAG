@@ -36,6 +36,49 @@ export type ProviderVersionMutation =
   ApiComponents['schemas']['ProviderVersionMutation'];
 export type ProviderPageResponse =
   ApiComponents['schemas']['ProviderPageResponse'];
+export type ModelAdminView = ModelConfig & {
+  readonly vendor_model_key: string;
+  readonly created_at: string;
+  readonly updated_at: string;
+};
+export type ModelPageResponse = {
+  readonly items: readonly ModelAdminView[];
+  readonly total: number;
+  readonly page: number;
+  readonly page_size: number;
+};
+export type CreateModel = {
+  readonly expected_policy_version: string;
+  readonly confirm: true;
+  readonly vendor_model_key: string;
+  readonly display_name: string;
+  readonly capabilities: readonly ModelConfig['capabilities'][number][];
+  readonly tokenizer_version: string;
+  readonly max_input_tokens: number;
+  readonly context_window?: number | null;
+  readonly max_output_tokens?: number | null;
+  readonly embedding_dimension?: number | null;
+  readonly max_batch_size?: number | null;
+  readonly rpm_limit?: number | null;
+  readonly tpm_limit?: number | null;
+  readonly max_concurrency?: number | null;
+  readonly status?: ModelConfig['status'];
+  readonly is_default?: boolean;
+  readonly weight?: number;
+};
+export type UpdateModel = Partial<
+  Omit<CreateModel, 'expected_policy_version' | 'confirm'>
+> & {
+  readonly expected_policy_version: string;
+  readonly expected_config_version: string;
+  readonly confirm: true;
+  readonly status?: ModelConfig['status'];
+};
+export type ModelVersionMutation = {
+  readonly expected_policy_version: string;
+  readonly expected_config_version: string;
+  readonly confirm: true;
+};
 
 export type { ApiPaths, ApiOperations } from '@enterprise-rag/api-contracts';
 export type LivenessResponse = ApiComponents['schemas']['LivenessResponse'];
@@ -78,6 +121,7 @@ export type ChunkMetadata = RetrievalComponents['schemas']['ChunkMetadata'];
 export type ScoreComponents = RetrievalComponents['schemas']['ScoreComponents'];
 export type ModelProvider = ModelComponents['schemas']['Provider'];
 export type ModelConfig = ModelComponents['schemas']['ModelConfig'];
+export type ModelCapability = ModelConfig['capabilities'][number];
 export type ModelUsage = ModelComponents['schemas']['ModelUsage'];
 export type ModelCost = ModelComponents['schemas']['ModelCost'];
 export type ModelFailure = ModelComponents['schemas']['ModelFailure'];
@@ -157,6 +201,124 @@ function isProviderAdminView(value: unknown): value is ProviderAdminView {
   } catch {
     return false;
   }
+}
+
+function isModelAdminView(value: unknown): value is ModelAdminView {
+  if (!isRecord(value)) return false;
+  const allowed = [
+    'schema_version',
+    'id',
+    'provider_id',
+    'config_version',
+    'display_name',
+    'status',
+    'capabilities',
+    'tokenizer_version',
+    'max_input_tokens',
+    'context_window',
+    'max_output_tokens',
+    'embedding_dimension',
+    'max_batch_size',
+    'rpm_limit',
+    'tpm_limit',
+    'max_concurrency',
+    'is_default',
+    'weight',
+    'vendor_model_key',
+    'created_at',
+    'updated_at',
+  ];
+  const optionalPositive = [
+    'context_window',
+    'max_output_tokens',
+    'embedding_dimension',
+    'max_batch_size',
+    'rpm_limit',
+    'tpm_limit',
+    'max_concurrency',
+  ];
+  return (
+    Object.keys(value).every((key) => allowed.includes(key)) &&
+    value.schema_version === '1.0' &&
+    typeof value.id === 'string' &&
+    uuidPattern.test(value.id) &&
+    typeof value.provider_id === 'string' &&
+    uuidPattern.test(value.provider_id) &&
+    typeof value.config_version === 'string' &&
+    value.config_version.trim().length > 0 &&
+    typeof value.display_name === 'string' &&
+    value.display_name.trim().length > 0 &&
+    (value.status === 'ACTIVE' || value.status === 'DISABLED') &&
+    Array.isArray(value.capabilities) &&
+    value.capabilities.length > 0 &&
+    value.capabilities.every((capability) =>
+      [
+        'chat',
+        'streaming',
+        'embedding',
+        'reranker',
+        'tool_call',
+        'json_mode',
+      ].includes(String(capability)),
+    ) &&
+    typeof value.tokenizer_version === 'string' &&
+    value.tokenizer_version.trim().length > 0 &&
+    typeof value.max_input_tokens === 'number' &&
+    Number.isSafeInteger(value.max_input_tokens) &&
+    value.max_input_tokens > 0 &&
+    optionalPositive.every(
+      (key) =>
+        value[key] === null ||
+        value[key] === undefined ||
+        (typeof value[key] === 'number' &&
+          Number.isSafeInteger(value[key]) &&
+          value[key] > 0),
+    ) &&
+    typeof value.is_default === 'boolean' &&
+    isPositiveWeight(value.weight) &&
+    typeof value.vendor_model_key === 'string' &&
+    value.vendor_model_key.trim().length > 0 &&
+    typeof value.created_at === 'string' &&
+    Number.isFinite(Date.parse(value.created_at)) &&
+    typeof value.updated_at === 'string' &&
+    Number.isFinite(Date.parse(value.updated_at))
+  );
+}
+
+function isPositiveWeight(value: unknown): boolean {
+  const weight =
+    typeof value === 'number'
+      ? value
+      : typeof value === 'string' && value.trim().length > 0
+        ? Number(value)
+        : Number.NaN;
+  return Number.isFinite(weight) && weight > 0;
+}
+
+function modelPage(
+  payload: unknown,
+  page: number,
+  pageSize: number,
+): ModelPageResponse {
+  if (
+    !isRecord(payload) ||
+    !Array.isArray(payload.items) ||
+    typeof payload.total !== 'number' ||
+    !Number.isSafeInteger(payload.total) ||
+    payload.total < 0 ||
+    payload.page !== page ||
+    payload.page_size !== pageSize ||
+    payload.items.length > pageSize ||
+    payload.items.length > payload.total ||
+    !payload.items.every(isModelAdminView)
+  )
+    throw new Error('Invalid model list response');
+  return {
+    items: payload.items,
+    total: payload.total,
+    page,
+    page_size: pageSize,
+  };
 }
 
 function providerPage(
@@ -276,6 +438,24 @@ export function createApiClient(
     });
   }
 
+  async function modelMutation(
+    method: 'POST' | 'PATCH' | 'DELETE',
+    path: string,
+    payload: CreateModel | UpdateModel | ModelVersionMutation,
+    signal?: AbortSignal,
+  ): Promise<Response> {
+    const csrf = await adminCsrf(signal);
+    return privateRequest(`admin${path}`, {
+      method,
+      ...(signal ? { signal } : {}),
+      headers: {
+        'Content-Type': 'application/json',
+        'X-CSRF-Token': csrf,
+      },
+      body: JSON.stringify(payload),
+    });
+  }
+
   return {
     providers: {
       async list(
@@ -350,6 +530,74 @@ export function createApiClient(
       ): Promise<void> {
         if (!uuidPattern.test(id)) throw new Error('Invalid provider ID');
         await providerMutation('DELETE', `/${id}`, payload, signal);
+      },
+    },
+    models: {
+      async list(
+        providerId: string,
+        query: {
+          readonly page: number;
+          readonly page_size: number;
+          readonly name?: string;
+          readonly status?: 'ACTIVE' | 'DISABLED';
+          readonly capability?: ModelConfig['capabilities'][number];
+        },
+        signal?: AbortSignal,
+      ): Promise<ModelPageResponse> {
+        if (!uuidPattern.test(providerId))
+          throw new Error('Invalid provider ID');
+        const parameters = new URLSearchParams({
+          page: String(query.page),
+          page_size: String(query.page_size),
+        });
+        if (query.name) parameters.set('name', query.name);
+        if (query.status) parameters.set('status', query.status);
+        if (query.capability) parameters.set('capability', query.capability);
+        const payload: unknown = await (
+          await privateRequest(
+            `admin/providers/${providerId}/models?${parameters.toString()}`,
+            signal ? { signal } : {},
+          )
+        ).json();
+        return modelPage(payload, query.page, query.page_size);
+      },
+      async create(
+        providerId: string,
+        payload: CreateModel,
+        signal?: AbortSignal,
+      ): Promise<ModelAdminView> {
+        if (!uuidPattern.test(providerId))
+          throw new Error('Invalid provider ID');
+        const body: unknown = await (
+          await modelMutation(
+            'POST',
+            `/providers/${providerId}/models`,
+            payload,
+            signal,
+          )
+        ).json();
+        if (!isModelAdminView(body)) throw new Error('Invalid model response');
+        return body;
+      },
+      async update(
+        modelId: string,
+        payload: UpdateModel,
+        signal?: AbortSignal,
+      ): Promise<ModelAdminView> {
+        if (!uuidPattern.test(modelId)) throw new Error('Invalid model ID');
+        const body: unknown = await (
+          await modelMutation('PATCH', `/models/${modelId}`, payload, signal)
+        ).json();
+        if (!isModelAdminView(body)) throw new Error('Invalid model response');
+        return body;
+      },
+      async delete(
+        modelId: string,
+        payload: ModelVersionMutation,
+        signal?: AbortSignal,
+      ): Promise<void> {
+        if (!uuidPattern.test(modelId)) throw new Error('Invalid model ID');
+        await modelMutation('DELETE', `/models/${modelId}`, payload, signal);
       },
     },
     async getLiveness(signal?: AbortSignal): Promise<LivenessResponse> {

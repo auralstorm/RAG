@@ -1,7 +1,7 @@
 """Provider HTTP authorization, encrypted persistence and transactional failure on real PostgreSQL."""
 
 import json
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -41,6 +41,16 @@ class ProviderFixture:
         return self.clients["SUPER_ADMIN"]
 
     def write(self, method: str, path: str = BASE, /, *, actor: str = "SUPER_ADMIN", **fields: object):
+        return self.write_payload(method, path, fields, actor=actor)
+
+    def write_payload(
+        self,
+        method: str,
+        path: str,
+        fields: Mapping[str, object],
+        *,
+        actor: str = "SUPER_ADMIN",
+    ):
         return self.clients[actor].request(
             method,
             path,
@@ -264,3 +274,93 @@ def test_provider_concurrent_edits_have_exactly_one_winner(providers: ProviderFi
     assert providers.admin.get(f"{BASE}/{item['id']}").json()["name"] == winner["name"]
     with Connection.connect(postgres_conninfo(providers.rbac.auth.settings)) as connection:
         assert connection.execute("SELECT count(*) FROM provider_config_versions").fetchone() == (2,)
+
+
+def test_model_registry_versions_defaults_permissions_and_audit(providers: ProviderFixture) -> None:
+    provider = providers.create(name="Model registry provider").json()
+    model_path = f"/api/v1/admin/providers/{provider['id']}/models"
+    model_fields = {
+        "vendor_model_key": "qwen3.8-flash",
+        "display_name": "POC Chat",
+        "capabilities": ["chat", "streaming"],
+        "tokenizer_version": "tokenizer-v1",
+        "max_input_tokens": 32000,
+        "context_window": 32768,
+        "max_output_tokens": 4096,
+        "is_default": True,
+    }
+    created = providers.write_payload("POST", model_path, model_fields)
+    assert created.status_code == 201, created.text
+    item = created.json()
+    assert item["vendor_model_key"] == "qwen3.8-flash"
+    assert item["is_default"] is True
+    assert providers.clients["AUDIT_READONLY"].get(model_path).json()["total"] == 1
+    assert providers.clients["KB_ADMIN"].get(model_path).status_code == 403
+
+    duplicate = providers.write_payload("POST", model_path, model_fields)
+    assert duplicate.status_code == 409
+    competing_default = providers.write_payload(
+        "POST",
+        model_path,
+        {
+            **model_fields,
+            "vendor_model_key": "qwen3.7-text-embedding-flash",
+            "display_name": "POC Embedding",
+            "capabilities": ["embedding"],
+            "max_input_tokens": 8192,
+            "context_window": None,
+            "max_output_tokens": None,
+            "embedding_dimension": 1024,
+            "max_batch_size": 20,
+        },
+    )
+    assert competing_default.status_code == 409
+
+    path = f"/api/v1/admin/models/{item['id']}"
+    updated = providers.write(
+        "PATCH",
+        path,
+        expected_config_version=item["config_version"],
+        display_name="POC Chat updated",
+    )
+    assert updated.status_code == 200, updated.text
+    current = updated.json()
+    assert current["config_version"] != item["config_version"]
+    assert current["display_name"] == "POC Chat updated"
+    assert (
+        providers.write(
+            "PATCH",
+            path,
+            expected_config_version=item["config_version"],
+            status="DISABLED",
+        ).status_code
+        == 409
+    )
+    assert providers.clients["AUDIT_READONLY"].get(path).status_code == 200
+
+    assert (
+        providers.write(
+            "DELETE",
+            path,
+            expected_config_version=item["config_version"],
+        ).status_code
+        == 409
+    )
+    deleted = providers.write("DELETE", path, expected_config_version=current["config_version"])
+    assert deleted.status_code == 204, deleted.text
+    assert providers.admin.get(path).status_code == 404
+    with Connection.connect(postgres_conninfo(providers.rbac.auth.settings)) as connection:
+        history = connection.execute(
+            "SELECT configuration FROM model_config_versions WHERE model_id=%s ORDER BY created_at",
+            (item["id"],),
+        ).fetchall()
+        assert len(history) == 3
+        audit = connection.execute(
+            "SELECT before_snapshot,after_snapshot FROM audit_events WHERE action='model.change'"
+        ).fetchall()
+        assert len(audit) >= 6
+        assert "qwen3.8-flash" not in json.dumps(audit, default=str)
+        tombstone = connection.execute(
+            "SELECT status,is_default,deleted_at FROM models WHERE id=%s", (item["id"],)
+        ).fetchone()
+        assert tombstone is not None and tombstone[0] == "DISABLED" and not tombstone[1] and tombstone[2] is not None

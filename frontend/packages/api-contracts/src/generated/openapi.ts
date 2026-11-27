@@ -52,6 +52,25 @@ export interface paths {
     readonly patch?: never;
     readonly trace?: never;
   };
+  readonly '/api/v1/admin/models/{model_id}': {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    /** Get Model */
+    readonly get: operations['get_model_api_v1_admin_models__model_id__get'];
+    readonly put?: never;
+    readonly post?: never;
+    /** Delete Model */
+    readonly delete: operations['delete_model_api_v1_admin_models__model_id__delete'];
+    readonly options?: never;
+    readonly head?: never;
+    /** Update Model */
+    readonly patch: operations['update_model_api_v1_admin_models__model_id__patch'];
+    readonly trace?: never;
+  };
   readonly '/api/v1/admin/permissions': {
     readonly parameters: {
       readonly query?: never;
@@ -104,6 +123,24 @@ export interface paths {
     readonly head?: never;
     /** Update */
     readonly patch: operations['update_api_v1_admin_providers__provider_id__patch'];
+    readonly trace?: never;
+  };
+  readonly '/api/v1/admin/providers/{provider_id}/models': {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    /** List Models */
+    readonly get: operations['list_models_api_v1_admin_providers__provider_id__models_get'];
+    readonly put?: never;
+    /** Create Model */
+    readonly post: operations['create_model_api_v1_admin_providers__provider_id__models_post'];
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
     readonly trace?: never;
   };
   readonly '/api/v1/admin/roles': {
@@ -539,6 +576,51 @@ export interface components {
       readonly confirm: true;
       readonly expected_policy_version: components['schemas']['PolicyVersion'];
     };
+    /** CreateModel */
+    readonly CreateModel: {
+      /** Capabilities */
+      readonly capabilities: readonly components['schemas']['ModelCapability'][];
+      /**
+       * Confirm
+       * @constant
+       */
+      readonly confirm: true;
+      /** Context Window */
+      readonly context_window?: number | null;
+      /** Display Name */
+      readonly display_name: string;
+      /** Embedding Dimension */
+      readonly embedding_dimension?: number | null;
+      readonly expected_policy_version: components['schemas']['PolicyVersion'];
+      /**
+       * Is Default
+       * @default false
+       */
+      readonly is_default: boolean;
+      /** Max Batch Size */
+      readonly max_batch_size?: number | null;
+      /** Max Concurrency */
+      readonly max_concurrency?: number | null;
+      /** Max Input Tokens */
+      readonly max_input_tokens: number;
+      /** Max Output Tokens */
+      readonly max_output_tokens?: number | null;
+      /** Rpm Limit */
+      readonly rpm_limit?: number | null;
+      /** @default ACTIVE */
+      readonly status: components['schemas']['RegistryStatus'];
+      /** Tokenizer Version */
+      readonly tokenizer_version: string;
+      /** Tpm Limit */
+      readonly tpm_limit?: number | null;
+      /** Vendor Model Key */
+      readonly vendor_model_key: string;
+      /**
+       * Weight
+       * @default 1
+       */
+      readonly weight: number | string;
+    };
     /** CreateProvider */
     readonly CreateProvider: {
       /**
@@ -630,6 +712,101 @@ export interface components {
       readonly password: string;
       /** Username */
       readonly username: string;
+    };
+    /**
+     * ModelAdminView
+     * @description Model management projection; visible only to principals with model.read.
+     */
+    readonly ModelAdminView: {
+      /** Capabilities */
+      readonly capabilities: readonly components['schemas']['ModelCapability'][];
+      readonly config_version: components['schemas']['ConfigurationVersion'];
+      /** Context Window */
+      readonly context_window?: number | null;
+      readonly created_at: components['schemas']['UtcTimestamp'];
+      /** Display Name */
+      readonly display_name: string;
+      /** Embedding Dimension */
+      readonly embedding_dimension?: number | null;
+      /**
+       * Id
+       * Format: uuid
+       */
+      readonly id: string;
+      /**
+       * Is Default
+       * @default false
+       */
+      readonly is_default: boolean;
+      /** Max Batch Size */
+      readonly max_batch_size?: number | null;
+      /** Max Concurrency */
+      readonly max_concurrency?: number | null;
+      /** Max Input Tokens */
+      readonly max_input_tokens: number;
+      /** Max Output Tokens */
+      readonly max_output_tokens?: number | null;
+      /**
+       * Provider Id
+       * Format: uuid
+       */
+      readonly provider_id: string;
+      /** Rpm Limit */
+      readonly rpm_limit?: number | null;
+      /**
+       * Schema Version
+       * @default 1.0
+       * @constant
+       */
+      readonly schema_version: '1.0';
+      readonly status: components['schemas']['RegistryStatus'];
+      readonly tokenizer_version: components['schemas']['ConfigurationVersion'];
+      /** Tpm Limit */
+      readonly tpm_limit?: number | null;
+      readonly updated_at: components['schemas']['UtcTimestamp'];
+      /** Vendor Model Key */
+      readonly vendor_model_key: string;
+      /**
+       * Weight
+       * @default 1
+       */
+      readonly weight: string;
+    };
+    /**
+     * ModelCapability
+     * @enum {string}
+     */
+    readonly ModelCapability:
+      | 'chat'
+      | 'streaming'
+      | 'embedding'
+      | 'reranker'
+      | 'tool_call'
+      | 'json_mode';
+    /** ModelPageResponse */
+    readonly ModelPageResponse: {
+      /** Items */
+      readonly items: readonly components['schemas']['ModelAdminView'][];
+      /** Page */
+      readonly page: number;
+      /** Page Size */
+      readonly page_size: number;
+      /** Total */
+      readonly total: number;
+    };
+    /** ModelVersionMutation */
+    readonly ModelVersionMutation: {
+      /**
+       * Confirm
+       * @constant
+       */
+      readonly confirm: true;
+      /**
+       * Expected Config Version
+       * Format: uuid
+       */
+      readonly expected_config_version: string;
+      readonly expected_policy_version: components['schemas']['PolicyVersion'];
     };
     readonly PageNumber: number;
     /** PageResponse[AuditLogView] */
@@ -880,6 +1057,50 @@ export interface components {
      */
     readonly SystemRoleCode: 'SUPER_ADMIN' | 'KB_ADMIN' | 'AUDIT_READONLY';
     readonly TraceId: string;
+    /** UpdateModel */
+    readonly UpdateModel: {
+      /** Capabilities */
+      readonly capabilities?:
+        readonly components['schemas']['ModelCapability'][] | null;
+      /**
+       * Confirm
+       * @constant
+       */
+      readonly confirm: true;
+      /** Context Window */
+      readonly context_window?: number | null;
+      /** Display Name */
+      readonly display_name?: string | null;
+      /** Embedding Dimension */
+      readonly embedding_dimension?: number | null;
+      /**
+       * Expected Config Version
+       * Format: uuid
+       */
+      readonly expected_config_version: string;
+      readonly expected_policy_version: components['schemas']['PolicyVersion'];
+      /** Is Default */
+      readonly is_default?: boolean | null;
+      /** Max Batch Size */
+      readonly max_batch_size?: number | null;
+      /** Max Concurrency */
+      readonly max_concurrency?: number | null;
+      /** Max Input Tokens */
+      readonly max_input_tokens?: number | null;
+      /** Max Output Tokens */
+      readonly max_output_tokens?: number | null;
+      /** Rpm Limit */
+      readonly rpm_limit?: number | null;
+      readonly status?: components['schemas']['RegistryStatus'] | null;
+      /** Tokenizer Version */
+      readonly tokenizer_version?: string | null;
+      /** Tpm Limit */
+      readonly tpm_limit?: number | null;
+      /** Vendor Model Key */
+      readonly vendor_model_key?: string | null;
+      /** Weight */
+      readonly weight?: number | string | null;
+    };
     /** UpdateProvider */
     readonly UpdateProvider: {
       /** Base Url */
@@ -1448,6 +1669,456 @@ export interface operations {
           readonly [name: string]: unknown;
         };
         content?: never;
+      };
+      /** @description 请求格式不正确 */
+      readonly 400: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 请先登录 */
+      readonly 401: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 没有访问此资源的权限 */
+      readonly 403: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 请求的资源不存在 */
+      readonly 404: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 此资源不支持该请求方法 */
+      readonly 405: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 资源状态冲突，请刷新后重试 */
+      readonly 409: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 请求内容超过允许大小 */
+      readonly 413: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 不支持该内容类型 */
+      readonly 415: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 请求参数不合法 */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 请求过于频繁，请稍后重试 */
+      readonly 429: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 服务暂时无法完成请求 */
+      readonly 500: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 上游服务暂时不可用 */
+      readonly 502: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 服务暂时不可用 */
+      readonly 503: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 上游服务响应超时 */
+      readonly 504: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+    };
+  };
+  readonly get_model_api_v1_admin_models__model_id__get: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path: {
+        readonly model_id: string;
+      };
+      readonly cookie?: never;
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ModelAdminView'];
+        };
+      };
+      /** @description 请求格式不正确 */
+      readonly 400: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 请先登录 */
+      readonly 401: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 没有访问此资源的权限 */
+      readonly 403: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 请求的资源不存在 */
+      readonly 404: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 此资源不支持该请求方法 */
+      readonly 405: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 资源状态冲突，请刷新后重试 */
+      readonly 409: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 请求内容超过允许大小 */
+      readonly 413: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 不支持该内容类型 */
+      readonly 415: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 请求参数不合法 */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 请求过于频繁，请稍后重试 */
+      readonly 429: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 服务暂时无法完成请求 */
+      readonly 500: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 上游服务暂时不可用 */
+      readonly 502: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 服务暂时不可用 */
+      readonly 503: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 上游服务响应超时 */
+      readonly 504: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+    };
+  };
+  readonly delete_model_api_v1_admin_models__model_id__delete: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path: {
+        readonly model_id: string;
+      };
+      readonly cookie?: never;
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly 'application/json': components['schemas']['ModelVersionMutation'];
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 204: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description 请求格式不正确 */
+      readonly 400: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 请先登录 */
+      readonly 401: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 没有访问此资源的权限 */
+      readonly 403: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 请求的资源不存在 */
+      readonly 404: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 此资源不支持该请求方法 */
+      readonly 405: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 资源状态冲突，请刷新后重试 */
+      readonly 409: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 请求内容超过允许大小 */
+      readonly 413: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 不支持该内容类型 */
+      readonly 415: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 请求参数不合法 */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 请求过于频繁，请稍后重试 */
+      readonly 429: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 服务暂时无法完成请求 */
+      readonly 500: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 上游服务暂时不可用 */
+      readonly 502: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 服务暂时不可用 */
+      readonly 503: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 上游服务响应超时 */
+      readonly 504: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+    };
+  };
+  readonly update_model_api_v1_admin_models__model_id__patch: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path: {
+        readonly model_id: string;
+      };
+      readonly cookie?: never;
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly 'application/json': components['schemas']['UpdateModel'];
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ModelAdminView'];
+        };
       };
       /** @description 请求格式不正确 */
       readonly 400: {
@@ -2348,6 +3019,313 @@ export interface operations {
         };
         content: {
           readonly 'application/json': components['schemas']['ProviderAdminView'];
+        };
+      };
+      /** @description 请求格式不正确 */
+      readonly 400: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 请先登录 */
+      readonly 401: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 没有访问此资源的权限 */
+      readonly 403: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 请求的资源不存在 */
+      readonly 404: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 此资源不支持该请求方法 */
+      readonly 405: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 资源状态冲突，请刷新后重试 */
+      readonly 409: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 请求内容超过允许大小 */
+      readonly 413: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 不支持该内容类型 */
+      readonly 415: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 请求参数不合法 */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 请求过于频繁，请稍后重试 */
+      readonly 429: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 服务暂时无法完成请求 */
+      readonly 500: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 上游服务暂时不可用 */
+      readonly 502: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 服务暂时不可用 */
+      readonly 503: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 上游服务响应超时 */
+      readonly 504: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+    };
+  };
+  readonly list_models_api_v1_admin_providers__provider_id__models_get: {
+    readonly parameters: {
+      readonly query?: {
+        readonly page?: components['schemas']['PageNumber'];
+        readonly page_size?: components['schemas']['PageSize'];
+        readonly provider_id?: string | null;
+        readonly name?: string | null;
+        readonly status?: components['schemas']['RegistryStatus'] | null;
+        readonly capability?: components['schemas']['ModelCapability'] | null;
+      };
+      readonly header?: never;
+      readonly path: {
+        readonly provider_id: string;
+      };
+      readonly cookie?: never;
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ModelPageResponse'];
+        };
+      };
+      /** @description 请求格式不正确 */
+      readonly 400: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 请先登录 */
+      readonly 401: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 没有访问此资源的权限 */
+      readonly 403: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 请求的资源不存在 */
+      readonly 404: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 此资源不支持该请求方法 */
+      readonly 405: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 资源状态冲突，请刷新后重试 */
+      readonly 409: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 请求内容超过允许大小 */
+      readonly 413: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 不支持该内容类型 */
+      readonly 415: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 请求参数不合法 */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 请求过于频繁，请稍后重试 */
+      readonly 429: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 服务暂时无法完成请求 */
+      readonly 500: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 上游服务暂时不可用 */
+      readonly 502: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 服务暂时不可用 */
+      readonly 503: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 上游服务响应超时 */
+      readonly 504: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+    };
+  };
+  readonly create_model_api_v1_admin_providers__provider_id__models_post: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path: {
+        readonly provider_id: string;
+      };
+      readonly cookie?: never;
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly 'application/json': components['schemas']['CreateModel'];
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 201: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ModelAdminView'];
         };
       };
       /** @description 请求格式不正确 */

@@ -15,7 +15,7 @@ export interface AppRouteMeta {
 }
 
 /**
- * 后台路由表：登录页平铺；「模型网关」分组下挂模型供应商页。
+ * 后台路由表：登录页平铺；「模型网关」分组下挂供应商与模型管理页。
  * 业务页面随 Admin 业务重建逐步补充。
  */
 export const routes: AppRouteMeta[] = [
@@ -47,6 +47,12 @@ export const routes: AppRouteMeta[] = [
         name: '模型供应商',
         access: 'provider.read',
         lazy: () => import('@admin/pages/providers/ProviderPage'),
+      },
+      {
+        path: '/admin/models',
+        name: '模型管理',
+        access: 'model.read',
+        lazy: () => import('@admin/pages/models/ModelPage'),
       },
     ],
   },

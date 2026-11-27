@@ -209,7 +209,9 @@ Chunk 内容可以按数据量和保留策略选择 PostgreSQL 保存或仅存�
 
 **契约落实（2026-11-24）：** P0-04-05 的 Provider/ModelConfig、私有 Secret/供应商引用、ModelRequest/Response/Usage 与调用规则见 [模型网关契约](../../api/model-gateway-contracts.md)。以下表字段仍为物理设计输入，密文列/Key 版本、路由标识和固定配置映射在 P2 调查实际存量后明确实施；本轮无表/列迁移，公开 DTO 不返回私有 Stored 模型。
 
-**P2-01 增量（2026-11-26）：** 真实迁移 `0006_provider_registry` 将当前 Provider、不可变配置版本、加密 Secret 和代理引用分表存储，并采用软删除；管理 API 的投影、并发校验和初始化见 [P2-01](implementation/P2-01.md)。以下旧字段列表保留设计输入，实际列与私有引用以迁移为准，尚无 models/model_call_logs 表。
+**P2-01 增量（2026-11-26）：** 真实迁移 `0006_provider_registry` 将当前 Provider、不可变配置版本、加密 Secret 和代理引用分表存储，并采用软删除；管理 API 的投影、并发校验和初始化见 [P2-01](implementation/P2-01.md)。以下旧字段列表保留设计输入，实际列与私有引用以迁移为准。
+
+**P2-02 增量（2026-11-27）：** `0007_model_registry` 新增带 Provider 外键、软删除、全局唯一活动默认标记及不可变配置版本的 `models` 存储；管理 API 与当前权限/审计流程见 [P2-02](implementation/P2-02.md)。当前尚无 `model_call_logs` 持久化，也未完成运行时调用编排，不能据模型配置表推断调用或用量记录已经闭环。
 
 #### `providers`
 - `id UUID PK`

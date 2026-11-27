@@ -1,7 +1,11 @@
 // @vitest-environment node
 import { expect, it, vi } from 'vitest';
 
-import { createApiClient, type ProviderAdminView } from './index';
+import {
+  createApiClient,
+  type ModelAdminView,
+  type ProviderAdminView,
+} from './index';
 
 const provider: ProviderAdminView = {
   schema_version: '1.0',
@@ -17,6 +21,29 @@ const provider: ProviderAdminView = {
   timeout_seconds: 30,
   proxy_configured: false,
   remarks: '',
+};
+const model: ModelAdminView = {
+  schema_version: '1.0',
+  id: '00000000-0000-4000-8000-000000000003',
+  provider_id: provider.id,
+  config_version: '00000000-0000-4000-8000-000000000004',
+  display_name: 'Chat model',
+  status: 'ACTIVE',
+  capabilities: ['chat', 'streaming'],
+  tokenizer_version: 'tokenizer-v1',
+  max_input_tokens: 32000,
+  context_window: 32768,
+  max_output_tokens: 4096,
+  embedding_dimension: null,
+  max_batch_size: null,
+  rpm_limit: null,
+  tpm_limit: null,
+  max_concurrency: null,
+  is_default: true,
+  weight: 1,
+  vendor_model_key: 'qwen3.8-flash',
+  created_at: '2026-11-26T00:00:00Z',
+  updated_at: '2026-11-26T00:00:00Z',
 };
 function json(payload: unknown, status = 200) {
   return new Response(JSON.stringify(payload), { status });
@@ -89,4 +116,84 @@ it('does not send a write if CSRF acquisition fails', async () => {
     }),
   ).rejects.toMatchObject({ status: 401 });
   expect(fetcher).toHaveBeenCalledTimes(1);
+});
+
+it('validates model listing and uses the provider-scoped route', async () => {
+  const fetcher = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(
+      json({ items: [model], total: 1, page: 1, page_size: 20 }),
+    );
+  const client = createApiClient('https://api.example/backend/', fetcher);
+  await expect(
+    client.models.list(provider.id, {
+      page: 1,
+      page_size: 20,
+      capability: 'chat',
+    }),
+  ).resolves.toMatchObject({
+    total: 1,
+    items: [{ vendor_model_key: 'qwen3.8-flash' }],
+  });
+  expect(fetcher.mock.calls[0]?.[0]?.toString()).toContain(
+    `/backend/api/v1/admin/providers/${provider.id}/models?page=1&page_size=20&capability=chat`,
+  );
+  fetcher.mockResolvedValueOnce(
+    json({
+      items: [{ ...model, credential_ref: {} }],
+      total: 1,
+      page: 1,
+      page_size: 20,
+    }),
+  );
+  await expect(
+    client.models.list(provider.id, { page: 1, page_size: 20 }),
+  ).rejects.toThrow('Invalid model list response');
+});
+
+it('accepts decimal-string weights in model mutation responses', async () => {
+  const fetcher = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(json({ csrf_token: 'c'.repeat(64) }))
+    .mockResolvedValueOnce(json({ ...model, weight: '1' }, 201));
+  const client = createApiClient('https://api.example/backend/', fetcher);
+  await expect(
+    client.models.create(provider.id, {
+      expected_policy_version: 'rbac-v1:1',
+      confirm: true,
+      vendor_model_key: model.vendor_model_key,
+      display_name: model.display_name,
+      capabilities: model.capabilities,
+      tokenizer_version: model.tokenizer_version,
+      max_input_tokens: model.max_input_tokens,
+      context_window: model.context_window,
+      max_output_tokens: model.max_output_tokens,
+      is_default: model.is_default,
+      weight: 1,
+    }),
+  ).resolves.toMatchObject({ weight: '1' });
+});
+
+it('gets fresh CSRF for model writes and binds update to the viewed configuration version', async () => {
+  const fetcher = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(json({ csrf_token: 'b'.repeat(64) }))
+    .mockResolvedValueOnce(json(model));
+  const client = createApiClient('https://api.example/backend/', fetcher);
+  const payload = {
+    expected_policy_version: 'rbac-v1:1',
+    expected_config_version: model.config_version,
+    confirm: true as const,
+    display_name: 'Chat model updated',
+  };
+  await expect(client.models.update(model.id, payload)).resolves.toEqual(model);
+  const request = fetcher.mock.calls[1]?.[1];
+  expect(fetcher.mock.calls[1]?.[0]?.toString()).toContain(
+    `/admin/models/${model.id}`,
+  );
+  expect(request?.method).toBe('PATCH');
+  expect(request?.body).toBe(JSON.stringify(payload));
+  expect(new Headers(request?.headers).get('X-CSRF-Token')).toBe(
+    'b'.repeat(64),
+  );
 });

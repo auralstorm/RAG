@@ -102,4 +102,33 @@ describe('admin route permissions', () => {
       screen.queryByRole('heading', { name: '仪表盘' }),
     ).not.toBeInTheDocument();
   });
+
+  it('denies direct access to model management without model.read', async () => {
+    vi.stubGlobal('__APP_VERSION__', '0.1.0');
+    vi.stubGlobal('__REACT_VERSION__', '19.3.1');
+    vi.stubGlobal('__VITE_VERSION__', '8.3.6');
+    const router = createMemoryRouter(createAdminRoutes(), {
+      initialEntries: ['/admin/models'],
+    });
+    render(
+      <App
+        router={router}
+        session={{
+          status: 'authenticated',
+          subjectId: 'fixture-subject',
+          canAccessApplication: true,
+          authorization: {
+            policyVersion: 'p1',
+            permissionCodes: ['provider.read'],
+          },
+        }}
+      />,
+    );
+    expect(
+      await screen.findByRole('heading', { name: '暂无访问权限' }),
+    ).toBeVisible();
+    expect(
+      screen.queryByRole('button', { name: '注册模型' }),
+    ).not.toBeInTheDocument();
+  });
 });

@@ -26,6 +26,7 @@ class Settings(BaseSettings):
     local_identity_config_ref: Path | None = None
     auth_platform_config_ref: Path | None = Field(default=None, repr=False)
     provider_secrets_config_ref: Path | None = Field(default=None, repr=False)
+    model_provider_allowed_hosts: list[str] = ["dashscope.aliyuncs.com"]
     auth_access_seconds: int = Field(default=900, ge=60, le=900)
     auth_session_seconds: int = Field(default=86400, ge=900, le=604800)
     auth_chat_origins: list[str] = ["http://127.0.0.1:5173", "http://127.0.0.1:4173"]
@@ -116,6 +117,18 @@ class Settings(BaseSettings):
         if len(set(queues)) != len(queues) or any(not queue or len(queue) > 128 for queue in queues):
             raise ValueError("Observed queues require unique, bounded server configuration names")
         return queues
+
+    @field_validator("model_provider_allowed_hosts")
+    @classmethod
+    def require_bounded_model_egress_hosts(cls, hosts: list[str]) -> list[str]:
+        normalized = [host.lower().rstrip(".") for host in hosts]
+        if (
+            not normalized
+            or len(set(normalized)) != len(normalized)
+            or any(not host or "/" in host or ":" in host or "*" in host or "@" in host for host in normalized)
+        ):
+            raise ValueError("Model provider egress requires unique exact hostnames")
+        return normalized
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]

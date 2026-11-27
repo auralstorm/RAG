@@ -14,6 +14,11 @@ const routes: AppRouteMeta[] = [
         name: '模型供应商',
         access: 'provider.read',
       },
+      {
+        path: '/admin/models',
+        name: '模型管理',
+        access: 'model.read',
+      },
     ],
   },
 ];
@@ -27,6 +32,7 @@ describe('buildMenuData', () => {
       buildMenuData(routes, {
         'dashboard.read': true,
         'provider.read': true,
+        'model.read': true,
       }),
     ).toEqual([
       { path: '/dashboard', name: '仪表盘', icon: undefined },
@@ -38,6 +44,11 @@ describe('buildMenuData', () => {
           {
             path: '/admin/providers',
             name: '模型供应商',
+            icon: undefined,
+          },
+          {
+            path: '/admin/models',
+            name: '模型管理',
             icon: undefined,
           },
         ],
