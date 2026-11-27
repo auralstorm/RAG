@@ -15,6 +15,7 @@ export function buildMenuData(
   for (const item of meta) {
     if (item.redirect) continue;
     if (item.layout === false) continue;
+    if (item.hideInMenu) continue;
     if (item.access && !accessMap[item.access]) continue;
 
     const children = item.routes

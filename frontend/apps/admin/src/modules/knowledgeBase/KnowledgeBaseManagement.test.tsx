@@ -1,0 +1,209 @@
+import '@testing-library/jest-dom/vitest';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { App as AntdApp, ConfigProvider } from 'antd';
+import { type ReactNode } from 'react';
+import { createMemoryRouter, RouterProvider } from 'react-router';
+import { beforeEach, expect, it, vi } from 'vitest';
+
+import { SessionContext } from '@admin/app/session/session-context';
+import type {
+  GrantView,
+  KnowledgeBaseAdminView,
+  RoleView,
+} from '@enterprise-rag/api-client';
+
+const { businessClient } = vi.hoisted(() => ({
+  businessClient: {
+    knowledgeBases: {
+      list: vi.fn(),
+      get: vi.fn(),
+      embeddingModels: vi.fn(),
+      create: vi.fn(),
+      update: vi.fn(),
+      delete: vi.fn(),
+    },
+    knowledgeAccess: {
+      grants: vi.fn(),
+      put: vi.fn(),
+      revoke: vi.fn(),
+    },
+    roles: { list: vi.fn() },
+  },
+}));
+
+vi.mock('@admin/api/businessClient', () => ({ businessClient }));
+
+import { KnowledgeBaseManagement } from './KnowledgeBaseManagement';
+import { KnowledgeBasePermissions } from './KnowledgeBasePermissions';
+
+const kb: KnowledgeBaseAdminView = {
+  schema_version: '1.0',
+  id: '00000000-0000-4000-8000-000000000001',
+  name: '产品资料',
+  description: '仅供授权用户检索',
+  status: 'ACTIVE',
+  embedding: {
+    schema_version: '1.0',
+    embedding_model_id: '00000000-0000-4000-8000-000000000002',
+    config_version: '00000000-0000-4000-8000-000000000003',
+    dimensions: 1024,
+  },
+  embedding_model_name: 'text-embedding-v3',
+  active_index_version_id: null,
+  created_by: '00000000-0000-4000-8000-000000000004',
+  created_at: '2026-11-27T00:00:00Z',
+  updated_at: '2026-11-27T00:00:00Z',
+  deleted_at: null,
+};
+
+const role: RoleView = {
+  role: {
+    schema_version: '1.0',
+    id: '00000000-0000-4000-8000-000000000006',
+    code: 'KB_ADMIN',
+    name: '知识库管理员',
+    is_system: true,
+    protected: true,
+  },
+  permission_codes: ['kb.read'],
+};
+
+const employeeRole: RoleView = {
+  role: {
+    schema_version: '1.0',
+    id: '00000000-0000-4000-8000-000000000008',
+    code: 'EMPLOYEE',
+    name: '员工',
+    is_system: false,
+    protected: false,
+  },
+  permission_codes: [],
+};
+
+const grant: GrantView = {
+  application: 'chat',
+  grant: {
+    schema_version: '1.0',
+    id: '00000000-0000-4000-8000-000000000007',
+    kb_id: kb.id,
+    principal_type: 'ROLE',
+    principal_id: role.role.id,
+    permission: 'READ',
+  },
+};
+
+function renderWithSession(
+  element: ReactNode,
+  permissionCodes: readonly string[],
+) {
+  vi.stubGlobal('__APP_VERSION__', '0.1.0');
+  vi.stubGlobal('__REACT_VERSION__', '19.3.1');
+  vi.stubGlobal('__VITE_VERSION__', '8.3.6');
+  const router = createMemoryRouter([{ path: '*', element }], {
+    initialEntries: ['/admin/knowledge-bases'],
+  });
+  return render(
+    <ConfigProvider>
+      <AntdApp>
+        <SessionContextProvider permissionCodes={permissionCodes}>
+          <RouterProvider router={router} />
+        </SessionContextProvider>
+      </AntdApp>
+    </ConfigProvider>,
+  );
+}
+
+function SessionContextProvider({
+  permissionCodes,
+  children,
+}: {
+  readonly permissionCodes: readonly string[];
+  readonly children: ReactNode;
+}) {
+  return (
+    <SessionContext.Provider
+      value={{
+        status: 'authenticated',
+        subjectId: 'fixture-subject',
+        canAccessApplication: true,
+        authorization: {
+          policyVersion: 'rbac-v1:1',
+          permissionCodes,
+        },
+      }}
+    >
+      {children}
+    </SessionContext.Provider>
+  );
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  businessClient.knowledgeBases.list.mockResolvedValue({
+    items: [kb],
+    total: 1,
+    page: 1,
+    page_size: 20,
+  });
+  businessClient.knowledgeBases.embeddingModels.mockResolvedValue([
+    {
+      id: kb.embedding.embedding_model_id,
+      display_name: 'text-embedding-v3',
+      dimensions: 1024,
+    },
+  ]);
+  businessClient.knowledgeAccess.grants.mockResolvedValue([grant]);
+  businessClient.roles.list.mockResolvedValue([role, employeeRole]);
+});
+
+it('renders only persisted KB metadata and echoes it in the edit drawer', async () => {
+  renderWithSession(<KnowledgeBaseManagement />, ['kb.read', 'kb.manage']);
+
+  expect(await screen.findByText('产品资料')).toBeInTheDocument();
+  expect(screen.getByText('text-embedding-v3')).toBeInTheDocument();
+  expect(screen.queryByText(/篇文档|可检索/)).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: '新建知识库' })).toBeEnabled();
+
+  fireEvent.click(screen.getByRole('button', { name: '编辑' }));
+  expect(await screen.findByRole('dialog')).toBeVisible();
+  expect(screen.getByLabelText('名称')).toHaveValue('产品资料');
+  expect(screen.getByLabelText('描述')).toHaveValue('仅供授权用户检索');
+}, 20_000);
+
+it('shows role-based read grants with application scope and no write actions for read-only viewers', async () => {
+  renderWithSession(<KnowledgeBasePermissions knowledgeBaseId={kb.id} />, [
+    'kb.read',
+    'acl.read',
+    'role.read',
+  ]);
+
+  expect(await screen.findByText('知识库管理员')).toBeInTheDocument();
+  expect(screen.getByText('Chat')).toBeInTheDocument();
+  expect(screen.getByText('读取')).toBeInTheDocument();
+  expect(
+    screen.queryByRole('button', { name: '撤权' }),
+  ).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole('button', { name: '授予读取权限' }),
+  ).not.toBeInTheDocument();
+  await waitFor(() =>
+    expect(businessClient.knowledgeAccess.grants).toHaveBeenCalledOnce(),
+  );
+});
+
+it('allows Chat grants for employee roles whose Admin permissions omit kb.read', async () => {
+  businessClient.knowledgeAccess.grants.mockResolvedValue([]);
+  renderWithSession(<KnowledgeBasePermissions knowledgeBaseId={kb.id} />, [
+    'kb.read',
+    'acl.read',
+    'acl.manage',
+    'role.read',
+  ]);
+
+  const roleSelect = screen.getByRole('combobox', { name: '授权角色' });
+  await waitFor(() => expect(roleSelect).toBeEnabled());
+  fireEvent.mouseDown(roleSelect);
+  expect(
+    await screen.findByRole('option', { name: '员工（EMPLOYEE）' }),
+  ).toBeInTheDocument();
+});

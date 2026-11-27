@@ -11,6 +11,7 @@ import type {
 import {
   createHttpClient,
   HttpError,
+  responseError,
   type HttpClient,
 } from '@enterprise-rag/http';
 export { HttpError } from '@enterprise-rag/http';
@@ -24,6 +25,7 @@ export type CreateRole = ApiComponents['schemas']['CreateRole'];
 export type UpdateRole = ApiComponents['schemas']['UpdateRole'];
 export type AssignRoles = ApiComponents['schemas']['AssignRoles'];
 export type PutGrant = ApiComponents['schemas']['PutGrant'];
+export type RoleView = ApiComponents['schemas']['RoleView'];
 export type AuditLogView = ApiComponents['schemas']['AuditLogView'];
 export type ProviderAdminView = ApiComponents['schemas']['ProviderAdminView'];
 export type CreateProvider = ApiComponents['schemas']['CreateProvider'];
@@ -36,6 +38,23 @@ export type ProviderVersionMutation =
   ApiComponents['schemas']['ProviderVersionMutation'];
 export type ProviderPageResponse =
   ApiComponents['schemas']['ProviderPageResponse'];
+export type KnowledgeBaseAdminView =
+  ApiComponents['schemas']['KnowledgeBaseAdminView'];
+export type KnowledgeBasePageResponse =
+  ApiComponents['schemas']['KnowledgeBasePageResponse'];
+export type EmbeddingModelOption =
+  ApiComponents['schemas']['EmbeddingModelOption'];
+export type CreateKnowledgeBase =
+  ApiComponents['schemas']['CreateKnowledgeBase'];
+export type UpdateKnowledgeBase =
+  ApiComponents['schemas']['UpdateKnowledgeBase'];
+export type DeleteKnowledgeBase =
+  ApiComponents['schemas']['DeleteKnowledgeBase'];
+export type DocumentAdminView = ApiComponents['schemas']['DocumentAdminView'];
+export type DocumentPageResponse =
+  ApiComponents['schemas']['DocumentPageResponse'];
+export type DocumentUploadResponse =
+  ApiComponents['schemas']['DocumentUploadResponse'];
 export type ModelAdminView = ModelConfig & {
   readonly vendor_model_key: string;
   readonly created_at: string;
@@ -99,6 +118,8 @@ export type DocumentVersion = KnowledgeComponents['schemas']['DocumentVersion'];
 export type DocumentVersionRef =
   KnowledgeComponents['schemas']['DocumentVersionRef'];
 export type IngestionJob = KnowledgeComponents['schemas']['IngestionJob'];
+export type IngestionJobStatus = IngestionJob['status'];
+export type IngestionStage = IngestionJob['stage'];
 export type IngestionEvent = KnowledgeComponents['schemas']['IngestionEvent'];
 export type IngestionFailure =
   KnowledgeComponents['schemas']['IngestionFailure'];
@@ -349,6 +370,550 @@ function providerPage(
   };
 }
 
+function isKnowledgeBaseAdminView(
+  value: unknown,
+): value is KnowledgeBaseAdminView {
+  if (!isRecord(value) || !isRecord(value.embedding)) return false;
+  const allowedViewFields = [
+    'schema_version',
+    'id',
+    'name',
+    'description',
+    'status',
+    'embedding',
+    'active_index_version_id',
+    'created_by',
+    'created_at',
+    'updated_at',
+    'deleted_at',
+    'embedding_model_name',
+  ];
+  const allowedBindingFields = [
+    'schema_version',
+    'embedding_model_id',
+    'config_version',
+    'dimensions',
+  ];
+  if (
+    Object.keys(value).some((key) => !allowedViewFields.includes(key)) ||
+    Object.keys(value.embedding).some(
+      (key) => !allowedBindingFields.includes(key),
+    )
+  )
+    return false;
+  return (
+    value.schema_version === '1.0' &&
+    typeof value.id === 'string' &&
+    uuidPattern.test(value.id) &&
+    typeof value.name === 'string' &&
+    value.name.trim().length > 0 &&
+    value.name.length <= 200 &&
+    typeof value.description === 'string' &&
+    value.description.length <= 4000 &&
+    ['ACTIVE', 'DISABLED', 'DELETING', 'DELETED'].includes(
+      String(value.status),
+    ) &&
+    typeof value.embedding_model_name === 'string' &&
+    value.embedding_model_name.trim().length > 0 &&
+    typeof value.embedding.embedding_model_id === 'string' &&
+    uuidPattern.test(value.embedding.embedding_model_id) &&
+    value.embedding.schema_version === '1.0' &&
+    typeof value.embedding.config_version === 'string' &&
+    value.embedding.config_version.length > 0 &&
+    typeof value.embedding.dimensions === 'number' &&
+    Number.isSafeInteger(value.embedding.dimensions) &&
+    value.embedding.dimensions > 0 &&
+    (value.active_index_version_id === null ||
+      (typeof value.active_index_version_id === 'string' &&
+        uuidPattern.test(value.active_index_version_id))) &&
+    typeof value.created_by === 'string' &&
+    uuidPattern.test(value.created_by) &&
+    typeof value.created_at === 'string' &&
+    Number.isFinite(Date.parse(value.created_at)) &&
+    typeof value.updated_at === 'string' &&
+    Number.isFinite(Date.parse(value.updated_at)) &&
+    (value.deleted_at === undefined ||
+      value.deleted_at === null ||
+      (typeof value.deleted_at === 'string' &&
+        Number.isFinite(Date.parse(value.deleted_at))))
+  );
+}
+
+function knowledgeBasePage(
+  payload: unknown,
+  page: number,
+  pageSize: number,
+): KnowledgeBasePageResponse {
+  if (
+    !isRecord(payload) ||
+    !Array.isArray(payload.items) ||
+    typeof payload.total !== 'number' ||
+    !Number.isSafeInteger(payload.total) ||
+    payload.total < 0 ||
+    payload.page !== page ||
+    payload.page_size !== pageSize ||
+    payload.items.length > pageSize ||
+    payload.items.length > payload.total ||
+    !payload.items.every(isKnowledgeBaseAdminView)
+  )
+    throw new Error('Invalid Knowledge Base list response');
+  return {
+    items: payload.items,
+    total: payload.total,
+    page,
+    page_size: pageSize,
+  };
+}
+
+function isEmbeddingModelOption(value: unknown): value is EmbeddingModelOption {
+  return (
+    isRecord(value) &&
+    Object.keys(value).every((key) =>
+      ['id', 'display_name', 'dimensions'].includes(key),
+    ) &&
+    typeof value.id === 'string' &&
+    uuidPattern.test(value.id) &&
+    typeof value.display_name === 'string' &&
+    value.display_name.trim().length > 0 &&
+    typeof value.dimensions === 'number' &&
+    Number.isSafeInteger(value.dimensions) &&
+    value.dimensions > 0
+  );
+}
+
+const ingestionStages: readonly IngestionJob['stage'][] = [
+  'PARSING',
+  'NORMALIZING',
+  'CHUNKING',
+  'EMBEDDING',
+  'INDEXING',
+  'VALIDATING',
+  'PUBLISHING',
+  'DELETING',
+];
+
+const ingestionStatuses: readonly IngestionJob['status'][] = [
+  'QUEUED',
+  'RUNNING',
+  'SUCCEEDED',
+  'FAILED',
+  'CANCELLED',
+  'TIMED_OUT',
+];
+
+function isIngestionJob(
+  value: unknown,
+  document: Record<string, unknown>,
+  version: Record<string, unknown>,
+): value is IngestionJob {
+  // The job advances after upload, so validate the full contract instead of pinning
+  // the list response to the initial QUEUED/PARSING state.
+  if (!isRecord(value)) return false;
+  const allowed = [
+    'schema_version',
+    'document_version_id',
+    'document_id',
+    'kb_id',
+    'document_version',
+    'id',
+    'job_type',
+    'pipeline_version',
+    'terminal_stage',
+    'status',
+    'stage',
+    'idempotency_key',
+    'requester_subject_id',
+    'trace_id',
+    'retry_count',
+    'max_retries',
+    'progress',
+    'failure',
+    'created_at',
+    'updated_at',
+    'started_at',
+    'finished_at',
+  ];
+  if (Object.keys(value).some((key) => !allowed.includes(key))) return false;
+
+  const progress = value.progress;
+  const failure = value.failure;
+  const terminal =
+    value.status === 'SUCCEEDED' ||
+    value.status === 'FAILED' ||
+    value.status === 'CANCELLED' ||
+    value.status === 'TIMED_OUT';
+  if (
+    value.schema_version !== '1.0' ||
+    typeof value.document_version_id !== 'string' ||
+    value.document_version_id !== version.document_version_id ||
+    value.document_id !== document.id ||
+    value.kb_id !== document.kb_id ||
+    value.document_version !== version.document_version ||
+    typeof value.id !== 'string' ||
+    !uuidPattern.test(value.id) ||
+    !['INGEST', 'REPROCESS', 'REINDEX', 'DELETE'].includes(
+      String(value.job_type),
+    ) ||
+    typeof value.pipeline_version !== 'string' ||
+    !value.pipeline_version.trim() ||
+    !ingestionStages.includes(value.terminal_stage as IngestionJob['stage']) ||
+    !ingestionStatuses.includes(value.status as IngestionJob['status']) ||
+    !ingestionStages.includes(value.stage as IngestionJob['stage']) ||
+    typeof value.idempotency_key !== 'string' ||
+    !/^[0-9a-f]{64}$/.test(value.idempotency_key) ||
+    typeof value.requester_subject_id !== 'string' ||
+    !uuidPattern.test(value.requester_subject_id) ||
+    typeof value.trace_id !== 'string' ||
+    !/^[0-9a-f]{32}$/.test(value.trace_id) ||
+    typeof value.retry_count !== 'number' ||
+    !Number.isSafeInteger(value.retry_count) ||
+    value.retry_count < 0 ||
+    typeof value.max_retries !== 'number' ||
+    !Number.isSafeInteger(value.max_retries) ||
+    value.max_retries < value.retry_count ||
+    !isRecord(progress) ||
+    Object.keys(progress).some(
+      (key) =>
+        !['schema_version', 'completed_units', 'total_units'].includes(key),
+    ) ||
+    progress.schema_version !== '1.0' ||
+    typeof progress.completed_units !== 'number' ||
+    !Number.isSafeInteger(progress.completed_units) ||
+    progress.completed_units < 0 ||
+    (progress.total_units !== null &&
+      (typeof progress.total_units !== 'number' ||
+        !Number.isSafeInteger(progress.total_units) ||
+        progress.total_units < progress.completed_units)) ||
+    typeof value.created_at !== 'string' ||
+    !Number.isFinite(Date.parse(value.created_at)) ||
+    typeof value.updated_at !== 'string' ||
+    !Number.isFinite(Date.parse(value.updated_at)) ||
+    (value.started_at !== null &&
+      (typeof value.started_at !== 'string' ||
+        !Number.isFinite(Date.parse(value.started_at)))) ||
+    (value.finished_at !== null &&
+      (typeof value.finished_at !== 'string' ||
+        !Number.isFinite(Date.parse(value.finished_at)))) ||
+    terminal !== (value.finished_at !== null)
+  )
+    return false;
+
+  if (
+    value.status === 'RUNNING' ||
+    value.status === 'SUCCEEDED' ||
+    value.status === 'FAILED' ||
+    value.status === 'TIMED_OUT'
+  ) {
+    if (value.started_at === null) return false;
+  }
+  const stageIndex = ingestionStages.indexOf(
+    value.stage as IngestionJob['stage'],
+  );
+  const terminalStageIndex = ingestionStages.indexOf(
+    value.terminal_stage as IngestionJob['stage'],
+  );
+  if (
+    (value.job_type === 'DELETE') !== (value.stage === 'DELETING') ||
+    (value.job_type === 'DELETE') !== (value.terminal_stage === 'DELETING') ||
+    stageIndex > terminalStageIndex ||
+    (value.status === 'SUCCEEDED' &&
+      (failure !== null || value.stage !== value.terminal_stage)) ||
+    ((value.status === 'FAILED' || value.status === 'TIMED_OUT') &&
+      failure === null)
+  )
+    return false;
+  const createdAt = Date.parse(value.created_at);
+  const updatedAt = Date.parse(value.updated_at);
+  const startedAt =
+    typeof value.started_at === 'string' ? Date.parse(value.started_at) : null;
+  const finishedAt =
+    typeof value.finished_at === 'string'
+      ? Date.parse(value.finished_at)
+      : null;
+  if (
+    updatedAt < createdAt ||
+    (startedAt !== null && (startedAt < createdAt || startedAt > updatedAt)) ||
+    (finishedAt !== null &&
+      (finishedAt < createdAt || finishedAt > updatedAt)) ||
+    (startedAt !== null && finishedAt !== null && finishedAt < startedAt)
+  )
+    return false;
+  if (
+    (value.status === 'QUEUED' ||
+      value.status === 'RUNNING' ||
+      value.status === 'SUCCEEDED') &&
+    failure !== null
+  )
+    return false;
+  if (
+    (value.status === 'FAILED' || value.status === 'TIMED_OUT') &&
+    !isRecord(failure)
+  )
+    return false;
+  if (
+    failure !== null &&
+    (!isRecord(failure) ||
+      Object.keys(failure).some(
+        (key) =>
+          ![
+            'schema_version',
+            'code',
+            'message',
+            'retryable',
+            'outcome_unknown',
+          ].includes(key),
+      ) ||
+      failure.schema_version !== '1.0' ||
+      typeof failure.code !== 'string' ||
+      !/^[A-Z][A-Z0-9_]{0,63}$/.test(failure.code) ||
+      typeof failure.message !== 'string' ||
+      !failure.message.trim() ||
+      failure.message.length > 512 ||
+      typeof failure.retryable !== 'boolean' ||
+      typeof failure.outcome_unknown !== 'boolean' ||
+      (failure.outcome_unknown && failure.retryable))
+  )
+    return false;
+
+  return true;
+}
+
+function isDocumentView(value: unknown): value is DocumentAdminView {
+  if (!isRecord(value)) return false;
+  if (
+    Object.keys(value).some(
+      (key) =>
+        ![
+          'document',
+          'version',
+          'ingestion_job',
+          'security_scan_status',
+        ].includes(key),
+    ) ||
+    value.security_scan_status !== 'NOT_CONFIGURED'
+  )
+    return false;
+  const document = value.document;
+  const version = value.version;
+  const job = value.ingestion_job;
+  if (!isRecord(document) || !isRecord(version) || !isRecord(job)) return false;
+  return (
+    document.schema_version === '1.0' &&
+    typeof document.id === 'string' &&
+    uuidPattern.test(document.id) &&
+    typeof document.kb_id === 'string' &&
+    uuidPattern.test(document.kb_id) &&
+    typeof document.title === 'string' &&
+    document.title.trim().length > 0 &&
+    (document.source_type === 'UPLOAD' ||
+      document.source_type === 'CONNECTOR') &&
+    typeof document.current_version === 'number' &&
+    Number.isSafeInteger(document.current_version) &&
+    document.current_version > 0 &&
+    ['ACTIVE', 'DELETING', 'DELETED'].includes(String(document.status)) &&
+    typeof document.created_by === 'string' &&
+    uuidPattern.test(document.created_by) &&
+    typeof document.created_at === 'string' &&
+    Number.isFinite(Date.parse(document.created_at)) &&
+    typeof document.updated_at === 'string' &&
+    Number.isFinite(Date.parse(document.updated_at)) &&
+    typeof version.document_version_id === 'string' &&
+    uuidPattern.test(version.document_version_id) &&
+    version.schema_version === '1.0' &&
+    typeof version.created_at === 'string' &&
+    Number.isFinite(Date.parse(version.created_at)) &&
+    typeof version.updated_at === 'string' &&
+    Number.isFinite(Date.parse(version.updated_at)) &&
+    Date.parse(version.updated_at) >= Date.parse(version.created_at) &&
+    (version.published_at === null ||
+      (typeof version.published_at === 'string' &&
+        Number.isFinite(Date.parse(version.published_at)) &&
+        Date.parse(version.published_at) >= Date.parse(version.created_at) &&
+        Date.parse(version.published_at) <= Date.parse(version.updated_at))) &&
+    version.document_id === document.id &&
+    version.kb_id === document.kb_id &&
+    typeof version.document_version === 'number' &&
+    Number.isSafeInteger(version.document_version) &&
+    version.document_version > 0 &&
+    (version.mime_type === 'text/markdown' ||
+      version.mime_type === 'application/pdf' ||
+      version.mime_type ===
+        'application/vnd.openxmlformats-officedocument.wordprocessingml.document') &&
+    typeof version.file_hash === 'string' &&
+    /^[0-9a-f]{64}$/.test(version.file_hash) &&
+    typeof version.file_size === 'number' &&
+    Number.isSafeInteger(version.file_size) &&
+    version.file_size > 0 &&
+    [
+      'UPLOADED',
+      'PARSING',
+      'PARSED',
+      'CHUNKING',
+      'EMBEDDING',
+      'INDEXING',
+      'INDEXED',
+      'PUBLISHED',
+      'FAILED',
+      'DELETING',
+      'DELETED',
+    ].includes(String(version.status)) &&
+    typeof job.id === 'string' &&
+    uuidPattern.test(job.id) &&
+    job.document_version_id === version.document_version_id &&
+    job.document_id === document.id &&
+    job.kb_id === document.kb_id &&
+    isIngestionJob(job, document, version)
+  );
+}
+
+function documentPage(
+  payload: unknown,
+  page: number,
+  pageSize: number,
+): DocumentPageResponse {
+  if (
+    !isRecord(payload) ||
+    !Array.isArray(payload.items) ||
+    typeof payload.total !== 'number' ||
+    !Number.isSafeInteger(payload.total) ||
+    payload.total < 0 ||
+    payload.page !== page ||
+    payload.page_size !== pageSize ||
+    payload.items.length > pageSize ||
+    !payload.items.every(isDocumentView)
+  )
+    throw new Error('Invalid document list response');
+  return {
+    items: payload.items,
+    total: payload.total,
+    page,
+    page_size: pageSize,
+  };
+}
+
+function documentUpload(payload: unknown): DocumentUploadResponse {
+  if (
+    !isRecord(payload) ||
+    typeof payload.duplicate !== 'boolean' ||
+    !isDocumentView(payload.item)
+  )
+    throw new Error('Invalid document upload response');
+  return { item: payload.item, duplicate: payload.duplicate };
+}
+
+function embeddingModelOptions(
+  payload: unknown,
+): readonly EmbeddingModelOption[] {
+  if (
+    !isRecord(payload) ||
+    !Array.isArray(payload.items) ||
+    !payload.items.every(isEmbeddingModelOption)
+  )
+    throw new Error('Invalid Embedding model options');
+  return payload.items;
+}
+
+function isRoleView(value: unknown): value is RoleView {
+  return (
+    isRecord(value) &&
+    Object.keys(value).every((key) =>
+      ['role', 'permission_codes'].includes(key),
+    ) &&
+    isRecord(value.role) &&
+    Object.keys(value.role).every((key) =>
+      [
+        'schema_version',
+        'id',
+        'code',
+        'name',
+        'is_system',
+        'protected',
+      ].includes(key),
+    ) &&
+    value.role.schema_version === '1.0' &&
+    typeof value.role.id === 'string' &&
+    uuidPattern.test(value.role.id) &&
+    typeof value.role.code === 'string' &&
+    typeof value.role.name === 'string' &&
+    typeof value.role.is_system === 'boolean' &&
+    typeof value.role.protected === 'boolean' &&
+    Array.isArray(value.permission_codes) &&
+    value.permission_codes.every((code) => typeof code === 'string')
+  );
+}
+
+function pageItems<T>(
+  payload: unknown,
+  isItem: (item: unknown) => item is T,
+): readonly T[] {
+  if (
+    !isRecord(payload) ||
+    !Array.isArray(payload.items) ||
+    typeof payload.total !== 'number' ||
+    !Number.isSafeInteger(payload.total) ||
+    payload.total < 0 ||
+    !payload.items.every(isItem)
+  )
+    throw new Error('Invalid paginated response');
+  return payload.items;
+}
+
+function paginatedItems<T>(
+  payload: unknown,
+  page: number,
+  pageSize: number,
+  isItem: (item: unknown) => item is T,
+): PageResponse<T> {
+  if (
+    !isRecord(payload) ||
+    !Array.isArray(payload.items) ||
+    typeof payload.total !== 'number' ||
+    !Number.isSafeInteger(payload.total) ||
+    payload.total < 0 ||
+    payload.page !== page ||
+    payload.page_size !== pageSize ||
+    payload.items.length > pageSize ||
+    !payload.items.every(isItem)
+  )
+    throw new Error('Invalid paginated response');
+  return {
+    items: payload.items.filter(isItem),
+    total: payload.total,
+    page,
+    page_size: pageSize,
+  };
+}
+
+function isGrantView(value: unknown): value is GrantView {
+  return (
+    isRecord(value) &&
+    Object.keys(value).every((key) => ['application', 'grant'].includes(key)) &&
+    (value.application === 'admin' || value.application === 'chat') &&
+    isRecord(value.grant) &&
+    Object.keys(value.grant).every((key) =>
+      [
+        'schema_version',
+        'id',
+        'kb_id',
+        'principal_type',
+        'principal_id',
+        'permission',
+      ].includes(key),
+    ) &&
+    value.grant.schema_version === '1.0' &&
+    typeof value.grant.id === 'string' &&
+    uuidPattern.test(value.grant.id) &&
+    typeof value.grant.kb_id === 'string' &&
+    uuidPattern.test(value.grant.kb_id) &&
+    typeof value.grant.principal_id === 'string' &&
+    uuidPattern.test(value.grant.principal_id) &&
+    ['USER', 'ROLE', 'GROUP', 'ADMIN_USER', 'EMPLOYEE'].includes(
+      String(value.grant.principal_type),
+    ) &&
+    (value.grant.permission === 'READ' || value.grant.permission === 'MANAGE')
+  );
+}
+
 export interface ApiErrorContext {
   readonly method: string;
   readonly path: string;
@@ -458,7 +1023,280 @@ export function createApiClient(
     });
   }
 
+  async function knowledgeBaseMutation(
+    method: 'POST' | 'PATCH' | 'DELETE',
+    path: string,
+    payload: CreateKnowledgeBase | UpdateKnowledgeBase | DeleteKnowledgeBase,
+    signal?: AbortSignal,
+  ): Promise<Response> {
+    const csrf = await adminCsrf(signal);
+    return privateRequest(`admin/knowledge-bases${path}`, {
+      method,
+      ...(signal ? { signal } : {}),
+      headers: {
+        'Content-Type': 'application/json',
+        'X-CSRF-Token': csrf,
+      },
+      body: JSON.stringify(payload),
+    });
+  }
+
+  async function rbacMutation(
+    method: 'PUT' | 'DELETE',
+    path: string,
+    payload: PutGrant | ConfirmedMutation,
+    signal?: AbortSignal,
+  ): Promise<Response> {
+    const csrf = await adminCsrf(signal);
+    return privateRequest(path, {
+      method,
+      ...(signal ? { signal } : {}),
+      headers: {
+        'Content-Type': 'application/json',
+        'X-CSRF-Token': csrf,
+      },
+      body: JSON.stringify(payload),
+    });
+  }
+
+  async function uploadDocumentRequest(
+    kbId: string,
+    file: File,
+    signal?: AbortSignal,
+  ): Promise<DocumentUploadResponse> {
+    if (!uuidPattern.test(kbId)) throw new Error('Invalid Knowledge Base ID');
+    const path = `admin/knowledge-bases/${kbId}/documents`;
+    const csrf = await adminCsrf(signal);
+    // Uploads have a larger bounded deadline than metadata requests. An abort
+    // stops receiving the result; it cannot guarantee rollback after server commit.
+    const deadline = AbortSignal.timeout(120_000);
+    const uploadSignal = signal
+      ? AbortSignal.any([signal, deadline])
+      : deadline;
+    const contentType =
+      /\.(md|markdown)$/i.test(file.name) && file.type === 'text/plain'
+        ? 'text/markdown'
+        : file.type || 'application/octet-stream';
+    try {
+      const response = await fetcher(new URL(`api/v1/${path}`, baseUrl), {
+        method: 'POST',
+        credentials: 'include',
+        cache: 'no-store',
+        signal: uploadSignal,
+        headers: {
+          'Content-Type': contentType,
+          // HTTP header values are byte strings; percent encoding keeps Unicode names safe.
+          'X-File-Name': encodeURIComponent(file.name),
+          'X-CSRF-Token': csrf,
+        },
+        body: file,
+      });
+      if (!response.ok) throw await responseError(response);
+      return documentUpload(await response.json());
+    } catch (error) {
+      reportError(error, 'POST', path, signal);
+      throw error;
+    }
+  }
+
   return {
+    knowledgeBases: {
+      async list(
+        query: {
+          readonly page: number;
+          readonly page_size: number;
+          readonly name?: string;
+          readonly status?: KnowledgeBase['status'];
+        },
+        signal?: AbortSignal,
+      ): Promise<KnowledgeBasePageResponse> {
+        const parameters = new URLSearchParams({
+          page: String(query.page),
+          page_size: String(query.page_size),
+        });
+        if (query.name) parameters.set('name', query.name);
+        if (query.status) parameters.set('status', query.status);
+        const payload: unknown = await (
+          await privateRequest(
+            `admin/knowledge-bases?${parameters.toString()}`,
+            signal ? { signal } : {},
+          )
+        ).json();
+        return knowledgeBasePage(payload, query.page, query.page_size);
+      },
+      async get(
+        kbId: string,
+        signal?: AbortSignal,
+      ): Promise<KnowledgeBaseAdminView> {
+        if (!uuidPattern.test(kbId))
+          throw new Error('Invalid Knowledge Base ID');
+        const payload: unknown = await (
+          await privateRequest(
+            `admin/knowledge-bases/${kbId}`,
+            signal ? { signal } : {},
+          )
+        ).json();
+        if (!isKnowledgeBaseAdminView(payload))
+          throw new Error('Invalid Knowledge Base response');
+        return payload;
+      },
+      async embeddingModels(
+        signal?: AbortSignal,
+      ): Promise<readonly EmbeddingModelOption[]> {
+        const payload: unknown = await (
+          await privateRequest(
+            'admin/knowledge-bases/embedding-models',
+            signal ? { signal } : {},
+          )
+        ).json();
+        return embeddingModelOptions(payload);
+      },
+      async create(
+        payload: CreateKnowledgeBase,
+        signal?: AbortSignal,
+      ): Promise<KnowledgeBaseAdminView> {
+        const body: unknown = await (
+          await knowledgeBaseMutation('POST', '', payload, signal)
+        ).json();
+        if (!isKnowledgeBaseAdminView(body))
+          throw new Error('Invalid Knowledge Base response');
+        return body;
+      },
+      async update(
+        kbId: string,
+        payload: UpdateKnowledgeBase,
+        signal?: AbortSignal,
+      ): Promise<KnowledgeBaseAdminView> {
+        if (!uuidPattern.test(kbId))
+          throw new Error('Invalid Knowledge Base ID');
+        const body: unknown = await (
+          await knowledgeBaseMutation('PATCH', `/${kbId}`, payload, signal)
+        ).json();
+        if (!isKnowledgeBaseAdminView(body))
+          throw new Error('Invalid Knowledge Base response');
+        return body;
+      },
+      async delete(
+        kbId: string,
+        payload: DeleteKnowledgeBase,
+        signal?: AbortSignal,
+      ): Promise<void> {
+        if (!uuidPattern.test(kbId))
+          throw new Error('Invalid Knowledge Base ID');
+        await knowledgeBaseMutation('DELETE', `/${kbId}`, payload, signal);
+      },
+    },
+    documents: {
+      async list(
+        kbId: string,
+        query: { readonly page: number; readonly page_size: number },
+        signal?: AbortSignal,
+      ): Promise<DocumentPageResponse> {
+        if (!uuidPattern.test(kbId))
+          throw new Error('Invalid Knowledge Base ID');
+        const parameters = new URLSearchParams({
+          page: String(query.page),
+          page_size: String(query.page_size),
+        });
+        const payload: unknown = await (
+          await privateRequest(
+            `admin/knowledge-bases/${kbId}/documents?${parameters.toString()}`,
+            signal ? { signal } : {},
+          )
+        ).json();
+        return documentPage(payload, query.page, query.page_size);
+      },
+      async upload(
+        kbId: string,
+        file: File,
+        signal?: AbortSignal,
+      ): Promise<DocumentUploadResponse> {
+        return uploadDocumentRequest(kbId, file, signal);
+      },
+    },
+    knowledgeAccess: {
+      async grants(
+        kbId: string,
+        signal?: AbortSignal,
+      ): Promise<readonly GrantView[]> {
+        if (!uuidPattern.test(kbId))
+          throw new Error('Invalid Knowledge Base ID');
+        const pageSize = 100;
+        const collectPage = async (page: number) => {
+          const parameters = new URLSearchParams({
+            page: String(page),
+            page_size: String(pageSize),
+          });
+          const payload: unknown = await (
+            await privateRequest(
+              `admin/kb-access/${kbId}?${parameters.toString()}`,
+              signal ? { signal } : {},
+            )
+          ).json();
+          return paginatedItems(
+            payload,
+            page,
+            pageSize,
+            (item): item is GrantView =>
+              isGrantView(item) && item.grant.kb_id === kbId,
+          );
+        };
+
+        const firstPage = await collectPage(1);
+        if (firstPage.total > 10_000)
+          throw new Error(
+            'Knowledge Base grant response exceeds the supported size',
+          );
+        const grants = [...firstPage.items];
+        const pageCount = Math.ceil(firstPage.total / pageSize);
+        for (let page = 2; page <= pageCount; page += 1) {
+          const nextPage = await collectPage(page);
+          if (nextPage.total !== firstPage.total || nextPage.items.length === 0)
+            throw new Error(
+              'Knowledge Base grants changed while they were being loaded',
+            );
+          grants.push(...nextPage.items);
+        }
+        if (grants.length !== firstPage.total)
+          throw new Error('Incomplete Knowledge Base grant response');
+        return grants;
+      },
+      async put(
+        kbId: string,
+        payload: PutGrant,
+        signal?: AbortSignal,
+      ): Promise<void> {
+        if (!uuidPattern.test(kbId))
+          throw new Error('Invalid Knowledge Base ID');
+        await rbacMutation('PUT', `admin/kb-access/${kbId}`, payload, signal);
+      },
+      async revoke(
+        kbId: string,
+        grantId: string,
+        payload: ConfirmedMutation,
+        signal?: AbortSignal,
+      ): Promise<void> {
+        if (!uuidPattern.test(kbId) || !uuidPattern.test(grantId))
+          throw new Error('Invalid Knowledge Base grant ID');
+        await rbacMutation(
+          'DELETE',
+          `admin/kb-access/${kbId}/${grantId}`,
+          payload,
+          signal,
+        );
+      },
+    },
+    roles: {
+      async list(signal?: AbortSignal): Promise<readonly RoleView[]> {
+        const payload: unknown = await (
+          await privateRequest(
+            'admin/roles?page=1&page_size=100',
+            signal ? { signal } : {},
+          )
+        ).json();
+        return pageItems(payload, isRoleView);
+      },
+    },
     providers: {
       async list(
         query: {

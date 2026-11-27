@@ -28,7 +28,7 @@ def test_internal_identity_and_policy_schemas_are_not_exported_to_frontend() -> 
     assert "readonly issuer:" not in generated and "readonly subject:" not in generated
     catalog: dict[str, object] = json.loads((ROOT / "docs/api/schema-catalog.json").read_text())
     assert catalog["schema_version"] == "1.0"
-    paths: dict[str, object] = create_app(Settings(infrastructure_enabled=False)).openapi()["paths"]
+    paths = create_app(Settings(infrastructure_enabled=False)).openapi()["paths"]
     assert set(paths) == {
         "/health/live",
         "/health/ready",
@@ -44,6 +44,10 @@ def test_internal_identity_and_policy_schemas_are_not_exported_to_frontend() -> 
         "/api/v1/admin/roles/{role_id}",
         "/api/v1/admin/permissions",
         "/api/v1/admin/users/{user_id}/roles",
+        "/api/v1/admin/knowledge-bases",
+        "/api/v1/admin/knowledge-bases/embedding-models",
+        "/api/v1/admin/knowledge-bases/{kb_id}",
+        "/api/v1/admin/knowledge-bases/{kb_id}/documents",
         "/api/v1/admin/kb-access/{kb_id}",
         "/api/v1/admin/kb-access/{kb_id}/{grant_id}",
         "/api/v1/chat/conversations",
@@ -52,6 +56,15 @@ def test_internal_identity_and_policy_schemas_are_not_exported_to_frontend() -> 
             f"/api/v1/auth/{{application}}/{action}"
             for action in ("config", "login", "me", "csrf", "refresh", "logout")
         ),
+    }
+    upload_path = "/api/v1/admin/knowledge-bases/{kb_id}/documents"
+    upload = paths[upload_path]["post"]
+    assert any(parameter["in"] == "header" and parameter["name"] == "X-File-Name" for parameter in upload["parameters"])
+    request_body = upload["requestBody"]
+    assert request_body["required"] is True
+    assert request_body["content"]["application/octet-stream"]["schema"] == {
+        "type": "string",
+        "format": "binary",
     }
 
 

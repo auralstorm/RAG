@@ -121,6 +121,8 @@ sourceId 与内部 UUID 映射应受限访问。普通 Trace 不展示姓名和 
 
 知识库管理员只读被分配 KB 的内容；超级管理员可管理。员工 Chat 的 KB 可见范围由企业业务策略确定，必须有服务端授权规则。
 
+**物理实现核对（2026-11-27）：** 迁移 `0011_knowledge_bases` 新建 `knowledge_bases`，将 Embedding 模型 ID、固定配置版本与维度分别落列，并为 `kb_resource_grants.kb_id` 增加受控外键；发现孤立 Grant 时迁移会失败并要求先核对，不自动丢弃授权。当前物理表未实现本节逻辑字段 `settings JSONB`，也未创建独立 `kb_permissions` 表；授权继续复用 P1-05 的 purpose-scoped Grant。Chunking/索引配置和聚合文档用量没有由本迁移或当前 Admin API 实现，不能据此在页面展示估算值。
+
 #### `documents`
 - `id UUID PK`
 - `kb_id UUID FK`
@@ -406,7 +408,9 @@ Key 写入只接受创建/更新，不提供明文读取 API；列表只返回�
 |---|---|---|
 | GET/POST | `/admin/knowledge-bases` | KB 列表/创建 |
 | GET/PATCH/DELETE | `/admin/knowledge-bases/{kb_id}` | KB 详情/修改/删除 |
-| GET/PUT | `/admin/knowledge-bases/{kb_id}/permissions` | KB 权限管理 |
+| GET | `/admin/knowledge-bases/embedding-models` | 已启用 Embedding 模型选项 |
+| GET/PUT | `/admin/kb-access/{kb_id}` | 分页读取/设置 KB Grant |
+| DELETE | `/admin/kb-access/{kb_id}/{grant_id}` | 撤销单条 KB Grant |
 | POST | `/admin/knowledge-bases/{kb_id}/documents` | 上传文档 |
 | GET | `/admin/knowledge-bases/{kb_id}/documents` | 文档列表 |
 | GET | `/admin/documents/{document_id}` | 文档详情 |
@@ -419,7 +423,9 @@ Key 写入只接受创建/更新，不提供明文读取 API；列表只返回�
 | POST | `/admin/index-versions/{id}/publish` | 发布/切换 alias |
 | POST | `/admin/index-versions/{id}/rollback` | 回滚 |
 
-上传采用 multipart 或预签名 URL；文件内容不经普通 JSON API 传输。所有接口执行后台角色和 KB 级权限检查。
+文件内容不经普通 JSON API 传输。当前上传 API 使用原始二进制请求体，后端流式暂存、计算 Hash，再由 S3 客户端写入 RustFS；浏览器预签名 multipart 仍待实现。所有接口执行后台角色和 KB 级权限检查。当前端点与未完成边界见 [P2-04 实施记录](implementation/P2-04.md)。
+
+P2-03 当前实际交付的 API 方法、授权条件与未覆盖能力见 [实施记录](implementation/P2-03.md)；索引生命周期端点仍属于后续实施范围。
 
 ### 6.4 Chat / RAG
 

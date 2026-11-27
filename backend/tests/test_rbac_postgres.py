@@ -37,6 +37,7 @@ class RbacFixture:
     csrf: dict[str, str]
     kb_a: UUID
     kb_b: UUID
+    embedding_model_id: UUID
 
     @property
     def admin(self) -> TestClient:
@@ -72,6 +73,8 @@ def rbac(auth: AuthFixture) -> Iterator[RbacFixture]:
     users = {"SUPER_ADMIN": auth.user_id}
     identities: dict[str, UUID] = {}
     kb_a, kb_b = uuid4(), uuid4()
+    provider_id, embedding_model_id = uuid4(), uuid4()
+    embedding_config_version = str(uuid4())
     with Connection.connect(postgres_conninfo(auth.settings)) as connection:
         roles = {
             str(code): UUID(str(role_id))
@@ -79,6 +82,17 @@ def rbac(auth: AuthFixture) -> Iterator[RbacFixture]:
         }
         connection.execute(
             "INSERT INTO user_roles(user_id,role_id) VALUES(%s,%s)", (auth.user_id, roles["SUPER_ADMIN"])
+        )
+        connection.execute(
+            "INSERT INTO providers(id,name,provider_type,base_url,timeout_seconds,status,config_version) "
+            "VALUES(%s,'RBAC fixture provider','openai_compatible','https://example.test/v1',30,'ACTIVE',%s)",
+            (provider_id, str(uuid4())),
+        )
+        connection.execute(
+            "INSERT INTO models(id,provider_id,vendor_model_key,display_name,status,capabilities,tokenizer_version,"
+            "max_input_tokens,embedding_dimension,max_batch_size,is_default,weight,config_version) "
+            "VALUES(%s,%s,'rbac-embedding','RBAC fixture embedding','ACTIVE',ARRAY['embedding'],NULL,32000,1024,32,false,1,%s)",
+            (embedding_model_id, provider_id, embedding_config_version),
         )
         for code in ("KB_ADMIN", "AUDIT_READONLY", "EMPLOYEE"):
             user_id, identity_id = uuid4(), uuid4()
@@ -104,11 +118,16 @@ def rbac(auth: AuthFixture) -> Iterator[RbacFixture]:
                 )
             if code != "EMPLOYEE":
                 connection.execute("INSERT INTO user_roles(user_id,role_id) VALUES(%s,%s)", (user_id, roles[code]))
-        for kb in (kb_a, kb_b):
+        for kb_id, kb_name in ((kb_a, "KB A"), (kb_b, "KB B")):
+            connection.execute(
+                "INSERT INTO knowledge_bases(id,name,status,embedding_model_id,embedding_config_version,"
+                "embedding_dimensions,created_by) VALUES(%s,%s,'ACTIVE',%s,%s,1024,%s)",
+                (kb_id, kb_name, embedding_model_id, embedding_config_version, auth.user_id),
+            )
             for role, permission in (("SUPER_ADMIN", "MANAGE"), ("AUDIT_READONLY", "READ")):
                 connection.execute(
                     "INSERT INTO kb_resource_grants(id,kb_id,purpose,principal_type,principal_id,permission) VALUES(%s,%s,'admin','ROLE',%s,%s)",
-                    (uuid4(), kb, roles[role], permission),
+                    (uuid4(), kb_id, roles[role], permission),
                 )
         for purpose, user_id in (("admin", users["KB_ADMIN"]), ("chat", users["EMPLOYEE"])):
             connection.execute(
@@ -141,7 +160,7 @@ def rbac(auth: AuthFixture) -> Iterator[RbacFixture]:
             )
             assert result.status_code == 200, result.text
             csrf[code] = result.json()["csrf_token"]
-        yield RbacFixture(auth, clients, users, roles, csrf, kb_a, kb_b)
+        yield RbacFixture(auth, clients, users, roles, csrf, kb_a, kb_b, embedding_model_id)
     finally:
         for code, client in clients.items():
             if code != "SUPER_ADMIN":
@@ -363,6 +382,11 @@ def test_direct_database_constraints_protect_fixed_matrix_and_acl_references(rba
                 "INSERT INTO kb_resource_grants(id,kb_id,purpose,principal_type,principal_id,permission) VALUES(%s,%s,'admin','USER',%s,'READ')",
                 (uuid4(), rbac.kb_a, uuid4()),
             )
+        with pytest.raises(ForeignKeyViolation), connection.transaction():
+            connection.execute(
+                "INSERT INTO kb_resource_grants(id,kb_id,purpose,principal_type,principal_id,permission) VALUES(%s,%s,'admin','USER',%s,'READ')",
+                (uuid4(), uuid4(), rbac.users["SUPER_ADMIN"]),
+            )
 
 
 def test_existing_jwt_loses_authority_after_role_revocation(rbac: RbacFixture) -> None:
@@ -382,7 +406,7 @@ def test_existing_jwt_loses_authority_after_role_revocation(rbac: RbacFixture) -
     assert response.status_code == 200 and response.json()["permission_codes"] == []
 
 
-def test_acl_read_requires_resource_access_and_global_provisioning_is_explicit(rbac: RbacFixture) -> None:
+def test_acl_read_requires_resource_access_and_grants_reference_existing_resources(rbac: RbacFixture) -> None:
     unknown = uuid4()
     for actor in ("SUPER_ADMIN", "AUDIT_READONLY"):
         assert rbac.clients[actor].get(f"/api/v1/admin/kb-access/{unknown}").status_code == 403
@@ -391,7 +415,7 @@ def test_acl_read_requires_resource_access_and_global_provisioning_is_explicit(r
     assert (
         rbac.mutate(
             "PUT",
-            f"/api/v1/admin/kb-access/{unknown}",
+            f"/api/v1/admin/kb-access/{rbac.kb_a}",
             {
                 "application": "admin",
                 "principal_type": "USER",
@@ -401,7 +425,7 @@ def test_acl_read_requires_resource_access_and_global_provisioning_is_explicit(r
         ).status_code
         == 204
     )
-    assert rbac.admin.get(f"/api/v1/admin/kb-access/{unknown}").status_code == 200
+    assert rbac.admin.get(f"/api/v1/admin/kb-access/{rbac.kb_a}").status_code == 200
     assert rbac.clients["AUDIT_READONLY"].get(f"/api/v1/admin/kb-access/{unknown}").status_code == 403
 
 

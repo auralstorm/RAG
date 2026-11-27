@@ -31,6 +31,10 @@ class Settings(BaseSettings):
     model_default_rpm_limit: int = Field(default=60, gt=0)
     model_default_tpm_limit: int = Field(default=100_000, gt=0)
     model_default_max_concurrency: int = Field(default=4, gt=0)
+    document_max_upload_bytes: int = Field(default=50_000_000, gt=0)
+    document_storage_part_size_bytes: int = Field(default=5_242_880, ge=5_242_880)
+    document_pipeline_version: str = Field(default="pipeline-v1", min_length=1, max_length=128)
+    document_ingestion_max_retries: int = Field(default=3, ge=0, le=20)
     auth_access_seconds: int = Field(default=900, ge=60, le=900)
     auth_session_seconds: int = Field(default=86400, ge=900, le=604800)
     auth_chat_origins: list[str] = ["http://127.0.0.1:5173", "http://127.0.0.1:4173"]

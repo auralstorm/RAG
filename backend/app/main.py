@@ -19,13 +19,17 @@ from app.core.auditing import create_audit_service
 from app.core.authentication import create_iam_services
 from app.core.config import Settings, load_settings
 from app.core.conversations import create_conversation_service
+from app.core.documents import create_document_service
+from app.core.knowledge_base import create_knowledge_base_service
 from app.core.model_gateway import create_model_gateway
 from app.core.model_registry import create_model_registry
 from app.core.provider_registry import create_provider_registry
 from app.modules.audit.api.routes import create_audit_router
 from app.modules.conversations.api.routes import create_conversation_router
+from app.modules.documents.api.routes import create_document_router
 from app.modules.iam.api.rbac_routes import create_rbac_router
 from app.modules.iam.api.routes import create_auth_router
+from app.modules.knowledge_base.api.routes import create_knowledge_base_router
 from app.modules.model_gateway.api.model_routes import create_model_router
 from app.modules.model_gateway.api.routes import create_provider_router
 
@@ -41,6 +45,8 @@ def create_app(settings: Settings | None = None, *, telemetry: OpenTelemetry | N
     providers, provider_calls = create_provider_registry(configuration, rbac)
     models = create_model_registry(configuration, rbac)
     gateway = create_model_gateway(configuration, models, provider_calls)
+    knowledge_bases = create_knowledge_base_service(configuration, rbac)
+    documents = create_document_service(configuration, rbac)
 
     async def sample_metrics() -> None:
         while True:
@@ -86,6 +92,18 @@ def create_app(settings: Settings | None = None, *, telemetry: OpenTelemetry | N
     application.add_middleware(RequestContextMiddleware, telemetry=observer)
     application.include_router(create_health_router(monitor.check))
     application.include_router(api_router)
+    application.include_router(
+        create_knowledge_base_router(
+            knowledge_bases,
+            {"chat": configuration.auth_chat_origins, "admin": configuration.auth_admin_origins},
+        )
+    )
+    application.include_router(
+        create_document_router(
+            documents,
+            {"chat": configuration.auth_chat_origins, "admin": configuration.auth_admin_origins},
+        )
+    )
     application.include_router(
         create_conversation_router(
             conversations,

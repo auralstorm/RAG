@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { resolveIcon } from './iconMap';
 import { buildMenuData } from './menuData';
 import type { AppRouteMeta } from './meta';
 
@@ -21,6 +22,17 @@ const routes: AppRouteMeta[] = [
       },
     ],
   },
+  {
+    path: '/admin/knowledge-bases/:knowledgeBaseId',
+    access: 'kb.read',
+    hideInMenu: true,
+  },
+  {
+    path: '/admin/knowledge-bases',
+    name: '知识库',
+    icon: 'read',
+    access: 'kb.read',
+  },
 ];
 
 describe('buildMenuData', () => {
@@ -33,6 +45,7 @@ describe('buildMenuData', () => {
         'dashboard.read': true,
         'provider.read': true,
         'model.read': true,
+        'kb.read': true,
       }),
     ).toEqual([
       { path: '/dashboard', name: '仪表盘', icon: undefined },
@@ -52,6 +65,11 @@ describe('buildMenuData', () => {
             icon: undefined,
           },
         ],
+      },
+      {
+        path: '/admin/knowledge-bases',
+        name: '知识库',
+        icon: resolveIcon('read'),
       },
     ]);
   });

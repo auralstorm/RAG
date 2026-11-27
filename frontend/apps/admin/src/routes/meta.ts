@@ -8,6 +8,8 @@ export interface AppRouteMeta {
   access?: string;
   /** false = 不套 ProLayout（对齐原 Umi 路由配置 layout: false） */
   layout?: boolean;
+  /** 仍可直接访问，但不在 ProLayout 菜单中显示。 */
+  hideInMenu?: boolean;
   redirect?: string;
   /** 懒加载页面组件 */
   lazy?: () => Promise<{ default: ComponentType }>;
@@ -15,8 +17,7 @@ export interface AppRouteMeta {
 }
 
 /**
- * 后台路由表：登录页平铺；「模型网关」分组下挂供应商与模型管理页。
- * 业务页面随 Admin 业务重建逐步补充。
+ * 后台路由表：登录页平铺；管理页按可读操作权限挂载。
  */
 export const routes: AppRouteMeta[] = [
   {
@@ -36,6 +37,19 @@ export const routes: AppRouteMeta[] = [
     icon: 'dashboard',
     access: 'dashboard.read',
     lazy: () => import('@admin/pages/dashboard/DashboardPage'),
+  },
+  {
+    path: '/admin/knowledge-bases',
+    name: '知识库',
+    icon: 'read',
+    access: 'kb.read',
+    lazy: () => import('@admin/pages/knowledgeBase/KnowledgeBasePage'),
+  },
+  {
+    path: '/admin/knowledge-bases/:knowledgeBaseId',
+    hideInMenu: true,
+    access: 'kb.read',
+    lazy: () => import('@admin/pages/knowledgeBase/KnowledgeBaseDetailPage'),
   },
   {
     path: '/admin',

@@ -1,0 +1,259 @@
+import '@testing-library/jest-dom/vitest';
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react';
+import { App as AntdApp, ConfigProvider } from 'antd';
+import { type ReactNode } from 'react';
+import { beforeEach, expect, it, vi } from 'vitest';
+
+import { SessionContext } from '@admin/app/session/session-context';
+import type {
+  DocumentAdminView,
+  DocumentPageResponse,
+  DocumentUploadResponse,
+} from '@enterprise-rag/api-client';
+
+const { businessClient } = vi.hoisted(() => ({
+  businessClient: {
+    documents: { list: vi.fn(), upload: vi.fn() },
+  },
+}));
+
+vi.mock('@admin/api/businessClient', () => ({ businessClient }));
+
+import { KnowledgeDocuments } from './KnowledgeDocuments';
+
+const document: DocumentAdminView = {
+  document: {
+    schema_version: '1.0',
+    id: '00000000-0000-4000-8000-000000000010',
+    kb_id: '00000000-0000-4000-8000-000000000001',
+    title: '员工手册.md',
+    source_type: 'UPLOAD',
+    current_version: 1,
+    status: 'ACTIVE',
+    acl_policy_id: null,
+    created_by: '00000000-0000-4000-8000-000000000004',
+    created_at: '2026-11-27T00:00:00Z',
+    updated_at: '2026-11-27T00:00:00Z',
+    deleted_at: null,
+  },
+  version: {
+    schema_version: '1.0',
+    document_version_id: '00000000-0000-4000-8000-000000000011',
+    document_id: '00000000-0000-4000-8000-000000000010',
+    kb_id: '00000000-0000-4000-8000-000000000001',
+    document_version: 1,
+    status: 'PARSING',
+    mime_type: 'text/markdown',
+    file_size: 24,
+    file_hash: 'a'.repeat(64),
+    pipeline_version: 'pipeline-v1',
+    parser_name: null,
+    parser_version: null,
+    chunking_config_version: null,
+    created_at: '2026-11-27T00:00:00Z',
+    updated_at: '2026-11-27T00:00:00Z',
+    published_at: null,
+  },
+  ingestion_job: {
+    schema_version: '1.0',
+    document_version_id: '00000000-0000-4000-8000-000000000011',
+    document_id: '00000000-0000-4000-8000-000000000010',
+    kb_id: '00000000-0000-4000-8000-000000000001',
+    document_version: 1,
+    id: '00000000-0000-4000-8000-000000000012',
+    job_type: 'INGEST',
+    pipeline_version: 'pipeline-v1',
+    terminal_stage: 'PUBLISHING',
+    status: 'RUNNING',
+    stage: 'EMBEDDING',
+    idempotency_key: 'b'.repeat(64),
+    requester_subject_id: '00000000-0000-4000-8000-000000000004',
+    trace_id: 'c'.repeat(32),
+    retry_count: 0,
+    max_retries: 3,
+    progress: { schema_version: '1.0', completed_units: 1, total_units: 2 },
+    failure: null,
+    created_at: '2026-11-27T00:00:00Z',
+    updated_at: '2026-11-27T00:00:01Z',
+    started_at: '2026-11-27T00:00:01Z',
+    finished_at: null,
+  },
+  security_scan_status: 'NOT_CONFIGURED',
+};
+
+function withPermissions(
+  element: ReactNode,
+  permissionCodes: readonly string[],
+) {
+  vi.stubGlobal('__APP_VERSION__', '0.1.0');
+  vi.stubGlobal('__REACT_VERSION__', '19.3.1');
+  vi.stubGlobal('__VITE_VERSION__', '8.3.6');
+  return (
+    <ConfigProvider>
+      <AntdApp>
+        <SessionContext.Provider
+          value={{
+            status: 'authenticated',
+            subjectId: 'fixture-subject',
+            canAccessApplication: true,
+            authorization: {
+              policyVersion: 'rbac-v1:1',
+              permissionCodes,
+            },
+          }}
+        >
+          {element}
+        </SessionContext.Provider>
+      </AntdApp>
+    </ConfigProvider>
+  );
+}
+
+function renderWithPermissions(
+  element: ReactNode,
+  permissions: readonly string[],
+) {
+  return render(withPermissions(element, permissions));
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  businessClient.documents.list.mockResolvedValue({
+    items: [document],
+    total: 1,
+    page: 1,
+    page_size: 20,
+  });
+});
+
+it('shows the live ingestion stage and keeps upload controls out of read-only sessions', async () => {
+  renderWithPermissions(
+    <KnowledgeDocuments knowledgeBaseId={document.document.kb_id} />,
+    ['kb.read', 'document.read'],
+  );
+
+  expect(await screen.findByText('员工手册.md')).toBeInTheDocument();
+  expect(screen.getByText('向量化中')).toBeInTheDocument();
+  expect(screen.getByText('未接入扫描器')).toBeInTheDocument();
+  expect(
+    screen.queryByRole('button', { name: '上传文档' }),
+  ).not.toBeInTheDocument();
+  expect(businessClient.documents.list).toHaveBeenCalledWith(
+    document.document.kb_id,
+    { page: 1, page_size: 20 },
+    expect.any(AbortSignal),
+  );
+});
+
+const MANAGE_PERMISSIONS = [
+  'kb.read',
+  'document.read',
+  'kb.manage',
+  'document.manage',
+];
+
+function pendingResult<T>() {
+  let resolve: (value: T) => void = () => {
+    throw new Error('Promise executor has not initialized');
+  };
+  const promise = new Promise<T>((complete) => {
+    resolve = complete;
+  });
+  return { promise, resolve };
+}
+
+it('uploads a selected file and reloads persisted documents after success', async () => {
+  businessClient.documents.upload.mockResolvedValue({
+    item: document,
+    duplicate: false,
+  });
+  const view = renderWithPermissions(
+    <KnowledgeDocuments knowledgeBaseId={document.document.kb_id} />,
+    MANAGE_PERMISSIONS,
+  );
+  await screen.findByText('员工手册.md');
+  const input = view.container.querySelector('input[type="file"]');
+  if (!input) throw new Error('Upload file input is missing');
+  const file = new File(['# guide'], '员工手册.md', { type: 'text/markdown' });
+  fireEvent.change(input, { target: { files: [file] } });
+  await waitFor(() =>
+    expect(businessClient.documents.upload).toHaveBeenCalledWith(
+      document.document.kb_id,
+      file,
+      expect.any(AbortSignal),
+    ),
+  );
+  expect(
+    await screen.findByText('文档已上传，待处理任务已创建'),
+  ).toBeInTheDocument();
+  await waitFor(() =>
+    expect(businessClient.documents.list).toHaveBeenCalledTimes(2),
+  );
+});
+
+it('aborts old requests on KB switch and discards delayed old content', async () => {
+  const pending = pendingResult<DocumentPageResponse>();
+  businessClient.documents.list.mockReturnValueOnce(pending.promise);
+  const view = renderWithPermissions(
+    <KnowledgeDocuments knowledgeBaseId={document.document.kb_id} />,
+    MANAGE_PERMISSIONS,
+  );
+  const oldSignal = businessClient.documents.list.mock.calls[0]?.[2];
+  businessClient.documents.list.mockResolvedValueOnce({
+    items: [],
+    total: 0,
+    page: 1,
+    page_size: 20,
+  });
+  view.rerender(
+    withPermissions(
+      <KnowledgeDocuments knowledgeBaseId="00000000-0000-4000-8000-000000000002" />,
+      MANAGE_PERMISSIONS,
+    ),
+  );
+  expect(oldSignal?.aborted).toBe(true);
+  await screen.findByText('暂无文档');
+  await act(async () =>
+    pending.resolve({ items: [document], total: 1, page: 1, page_size: 20 }),
+  );
+  expect(screen.queryByText('员工手册.md')).not.toBeInTheDocument();
+});
+
+it('aborts uploads and hides documents immediately after permissions are revoked', async () => {
+  const pending = pendingResult<DocumentUploadResponse>();
+  businessClient.documents.upload.mockReturnValueOnce(pending.promise);
+  const view = renderWithPermissions(
+    <KnowledgeDocuments knowledgeBaseId={document.document.kb_id} />,
+    MANAGE_PERMISSIONS,
+  );
+  await screen.findByText('员工手册.md');
+  const input = view.container.querySelector('input[type="file"]');
+  if (!input) throw new Error('Upload file input is missing');
+  fireEvent.change(input, {
+    target: { files: [new File(['# guide'], 'guide.md')] },
+  });
+  await waitFor(() =>
+    expect(businessClient.documents.upload).toHaveBeenCalledTimes(1),
+  );
+  const signal = businessClient.documents.upload.mock.calls[0]?.[2];
+  view.rerender(
+    withPermissions(
+      <KnowledgeDocuments knowledgeBaseId={document.document.kb_id} />,
+      [],
+    ),
+  );
+  expect(signal?.aborted).toBe(true);
+  expect(screen.getByText('暂无文档查看权限')).toBeInTheDocument();
+  expect(screen.queryByText('员工手册.md')).not.toBeInTheDocument();
+  await act(async () => pending.resolve({ item: document, duplicate: false }));
+  expect(
+    screen.queryByText('文档已上传，待处理任务已创建'),
+  ).not.toBeInTheDocument();
+  expect(businessClient.documents.list).toHaveBeenCalledTimes(1);
+});
