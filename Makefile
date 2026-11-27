@@ -1,4 +1,4 @@
-.PHONY: install dev-backend dev-chat dev-admin lint format-check typecheck test build check contracts contracts-check infra-up infra-down infra-status infra-init infra-reset infra-test frontend-e2e db-upgrade db-current poc-search poc-storage
+.PHONY: install dev-backend dev-chat dev-admin lint format-check typecheck test build check contracts contracts-check infra-up infra-down infra-status infra-init infra-reset infra-test frontend-e2e db-upgrade db-current poc-search poc-storage poc-models poc-models-call
 
 PROFILE ?= development
 
@@ -77,3 +77,9 @@ poc-search:
 
 poc-storage:
 	uv run --locked python scripts/poc/storage.py
+
+poc-models:
+	ENTERPRISE_RAG_INFRA_PROFILE=$(PROFILE) uv run --locked python -m scripts.poc.models
+
+poc-models-call:
+	ENTERPRISE_RAG_INFRA_PROFILE=$(PROFILE) uv run --locked python -m scripts.poc.models --invoke

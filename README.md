@@ -90,6 +90,8 @@ make check
 
 对象存储 POC 使用 `make poc-storage`：在独立 RustFS 项目验证受限身份、Service Account/STS、生命周期回收与空新卷备份恢复，并保存 `.poc-results/storage/` 报告。测试结束清理 POC 卷；使用测试端口，不能与 `make infra-test` 同时运行。功能证据与剩余准入见 [POC-08 记录](docs/plan/V1.0-MVP/implementation/POC-08-storage.md)。
 
+模型调用使用 `make poc-models` 先做只读预检；配置满足后在交互终端执行 `make poc-models-call`，使用当前 Admin 会话通过生产 Facade 完成有界 Chat/Embedding smoke。报告保存在 `.poc-results/models/`，步骤、问题码及完整验收边界见 [POC-04 模型验证](docs/plan/V1.0-MVP/implementation/POC-04-models.md)。
+
 需要针对变更检查时使用 `make lint`、`make format-check`、`make typecheck`、`make test` 或 `make build`。前端格式化使用 `pnpm format`，Python 格式化使用 `uv run --locked ruff format backend scripts`。
 
 公共 HTTP 契约与生成制品见 [契约入口](docs/api/README.md)。修改后端 DTO/路由后运行 `make contracts`，使用 `make contracts-check` 核对实际 OpenAPI、JSON Schema 与前端类型；此检查纳入 `make check`。当前主线状态见 [P0-04 进度](docs/plan/V1.0-MVP/implementation/P0-04.md)，Docling 实际解析验证按用户决定延后到 P3-01 正式集成。
