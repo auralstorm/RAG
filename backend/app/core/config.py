@@ -27,6 +27,10 @@ class Settings(BaseSettings):
     auth_platform_config_ref: Path | None = Field(default=None, repr=False)
     provider_secrets_config_ref: Path | None = Field(default=None, repr=False)
     model_provider_allowed_hosts: list[str] = ["dashscope.aliyuncs.com"]
+    model_tokenizers_config_ref: Path | None = None
+    model_default_rpm_limit: int = Field(default=60, gt=0)
+    model_default_tpm_limit: int = Field(default=100_000, gt=0)
+    model_default_max_concurrency: int = Field(default=4, gt=0)
     auth_access_seconds: int = Field(default=900, ge=60, le=900)
     auth_session_seconds: int = Field(default=86400, ge=900, le=604800)
     auth_chat_origins: list[str] = ["http://127.0.0.1:5173", "http://127.0.0.1:4173"]

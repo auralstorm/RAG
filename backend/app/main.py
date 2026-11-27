@@ -18,6 +18,7 @@ from app.api.v1.router import router as api_router
 from app.core.auditing import create_audit_service
 from app.core.authentication import create_iam_services
 from app.core.config import Settings, load_settings
+from app.core.model_gateway import create_model_gateway
 from app.core.model_registry import create_model_registry
 from app.core.provider_registry import create_provider_registry
 from app.modules.audit.api.routes import create_audit_router
@@ -36,6 +37,7 @@ def create_app(settings: Settings | None = None, *, telemetry: OpenTelemetry | N
     sessions, rbac = iam.sessions, iam.rbac
     providers, provider_calls = create_provider_registry(configuration, rbac)
     models = create_model_registry(configuration, rbac)
+    gateway = create_model_gateway(configuration, models, provider_calls)
 
     async def sample_metrics() -> None:
         while True:
@@ -67,6 +69,7 @@ def create_app(settings: Settings | None = None, *, telemetry: OpenTelemetry | N
         title=configuration.app_name, version="0.1.0", lifespan=lifespan, responses=common_error_responses()
     )
     application.state.provider_call_resolver = provider_calls
+    application.state.model_gateway = gateway
     install_error_handlers(application)
     application.add_middleware(SafeFailureMiddleware)
     application.add_middleware(

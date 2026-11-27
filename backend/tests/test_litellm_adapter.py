@@ -93,6 +93,7 @@ async def test_chat_call_maps_usage_and_removes_contract_metadata_from_vendor_me
     assert provider.chat_calls[0]["model"] == "openai/synthetic/private-vendor-key"
     assert "schema_version" not in provider.chat_calls[0]["messages"][0]
     assert provider.chat_calls[0]["api_key"] == "synthetic-key"
+    assert provider.chat_calls[0]["max_retries"] == provider.chat_calls[0]["num_retries"] == 0
 
 
 @pytest.mark.anyio

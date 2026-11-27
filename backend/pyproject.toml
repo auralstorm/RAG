@@ -25,6 +25,8 @@ dependencies = [
     "argon2-cffi==25.1.0",
     "cryptography==48.0.1",
     "litellm==1.108.16",
+    "tokenizers==0.23.3",
+    "jinja2==3.1.6",
 ]
 
 [build-system]

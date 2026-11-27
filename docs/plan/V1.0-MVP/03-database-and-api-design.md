@@ -211,7 +211,7 @@ Chunk 内容可以按数据量和保留策略选择 PostgreSQL 保存或仅存�
 
 **P2-01 增量（2026-11-26）：** 真实迁移 `0006_provider_registry` 将当前 Provider、不可变配置版本、加密 Secret 和代理引用分表存储，并采用软删除；管理 API 的投影、并发校验和初始化见 [P2-01](implementation/P2-01.md)。以下旧字段列表保留设计输入，实际列与私有引用以迁移为准。
 
-**P2-02 增量（2026-11-27）：** `0007_model_registry` 新增带 Provider 外键、软删除、全局唯一活动默认标记及不可变配置版本的 `models` 存储；管理 API 与当前权限/审计流程见 [P2-02](implementation/P2-02.md)。当前尚无 `model_call_logs` 持久化，也未完成运行时调用编排，不能据模型配置表推断调用或用量记录已经闭环。
+**P2-02 增量（2026-11-27）：** `0007_model_registry` 新增带 Provider 外键、软删除、全局唯一活动默认标记及不可变配置版本的 `models` 存储；`0008_model_call_journal` 新增 `model_call_logs`，记录准入租约、固定配置、请求/Trace、伪名主体、状态、耗时及安全用量/成本。实际列与配置、当前权限/审计及运行验证流程见 [P2-02](implementation/P2-02.md)。调用日志不保存 Prompt、响应正文、向量、凭据或供应商路由；未知用量保持 null。下列旧字段清单仍为设计输入，不代表当前完整实现或真实供应商验收。
 
 #### `providers`
 - `id UUID PK`

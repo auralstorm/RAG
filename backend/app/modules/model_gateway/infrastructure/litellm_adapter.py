@@ -20,6 +20,7 @@ from app.modules.model_gateway.domain.contracts import (
     RerankRequest,
     UsageSource,
 )
+from app.modules.model_gateway.domain.runtime import ModelExecutionError
 from litellm.exceptions import (
     APIConnectionError,
     APIError,
@@ -40,14 +41,6 @@ class LiteLLMCalls(Protocol):
 
 class CallHandler(Protocol):
     async def close(self) -> None: ...
-
-
-class ModelExecutionError(RuntimeError):
-    """A provider failure mapped to a safe stable platform code."""
-
-    def __init__(self, failure: ModelFailure) -> None:
-        self.failure = failure
-        super().__init__(failure.code.value)
 
 
 class EndpointRejectedError(RuntimeError):
@@ -234,6 +227,8 @@ class LiteLLMAdapter:
                     api_base=endpoint,
                     api_key=credential.get_secret_value(),
                     timeout=call.timeout_seconds,
+                    max_retries=0,
+                    num_retries=0,
                     client=handler,
                 )
                 return self._chat_result(call, result, (time.perf_counter() - started) * 1000)
@@ -245,6 +240,8 @@ class LiteLLMAdapter:
                 api_base=endpoint,
                 api_key=credential.get_secret_value(),
                 timeout=call.timeout_seconds,
+                max_retries=0,
+                num_retries=0,
                 client=handler,
             )
             data = _get(result, "data", ())
@@ -311,6 +308,8 @@ class LiteLLMAdapter:
                 api_base=endpoint,
                 api_key=credential.get_secret_value(),
                 timeout=call.timeout_seconds,
+                max_retries=0,
+                num_retries=0,
                 client=handler,
             )
             if not hasattr(result, "__aiter__"):

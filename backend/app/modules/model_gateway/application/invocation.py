@@ -20,14 +20,9 @@ from app.modules.model_gateway.domain.contracts import (
     RerankOutput,
     model_request_hash,
 )
+from app.modules.model_gateway.domain.runtime import ModelCallRefusedError
 from app.modules.policy.application.authorization import validate_access_context
 from app.modules.policy.domain.contracts import AccessContext
-
-
-class ModelCallRefusedError(ValueError):
-    def __init__(self, code: ModelErrorCode) -> None:
-        self.code = code
-        super().__init__(code.value)
 
 
 def _reject_json_constant(value: str) -> None:
@@ -228,8 +223,9 @@ def validate_model_result(
     current = _require_model_access(call.request, context, current_facts, now=now)
     if now < call.prepared_at:
         raise ModelCallRefusedError(ModelErrorCode.INVALID_RESPONSE)
-    if (current.subject_id, current.purpose, current.environment) != (
+    if (current.subject_id, current.identity_id, current.purpose, current.environment) != (
         call.context.subject_id,
+        call.context.identity_id,
         call.context.purpose,
         call.context.environment,
     ):

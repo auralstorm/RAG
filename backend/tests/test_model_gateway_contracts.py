@@ -49,6 +49,7 @@ from app.modules.model_gateway.domain.contracts import (
     model_request_hash,
 )
 from app.modules.model_gateway.domain.registry import RegisteredProvider
+from app.modules.model_gateway.domain.runtime import ModelCallCompletion
 from app.modules.policy.application.authorization import actor_reference
 from app.modules.policy.domain.contracts import AccessContext, AccessPurpose, AuthorizationSnapshot
 from pydantic import BaseModel, HttpUrl, SecretStr, ValidationError
@@ -238,6 +239,21 @@ class FakeModelCallExecutor:
         return response(prepared.request)  # type: ignore[attr-defined]
 
 
+class FakeModelCallJournal:
+    def __init__(self) -> None:
+        self.calls: list[PreparedModelCall] = []
+        self.completions: list[ModelCallCompletion] = []
+
+    async def reserve(self, call: PreparedModelCall, measurement: TokenMeasurement) -> UUID:
+        assert measurement.request_sha256 == call.request_sha256
+        self.calls.append(call)
+        return call.request.request_id
+
+    async def finish(self, reservation_id: UUID, completion: ModelCallCompletion) -> None:
+        assert reservation_id == self.calls[-1].request.request_id
+        self.completions.append(completion)
+
+
 @pytest.mark.parametrize("operation", [ModelOperation.CHAT, ModelOperation.EMBEDDING])
 def test_model_gateway_facade_resolves_executes_and_revalidates_current_authority(operation: ModelOperation) -> None:
     request, context, facts = scenario(operation)
@@ -246,13 +262,16 @@ def test_model_gateway_facade_resolves_executes_and_revalidates_current_authorit
     provider = RegisteredProvider.model_validate({**facts.provider.model_dump(), "remarks": ""})
     secrets = FakeModelCallSecretResolver(context, provider)
     executor = FakeModelCallExecutor()
-    gateway = ModelGatewayFacade(source, secrets, executor, clock=lambda: NOW)
+    journal = FakeModelCallJournal()
+    gateway = ModelGatewayFacade(source, secrets, executor, journal=journal, clock=lambda: NOW)
 
     result = asyncio.run(gateway.invoke("synthetic-session-token", request))
 
     assert result == response(request)
     assert source.refreshed and len(executor.calls) == 1
     assert executor.credentials == ["synthetic-credential"]
+    assert journal.completions[0].status == "SUCCEEDED"
+    assert journal.completions[0].usage == result.usage
 
 
 def test_model_gateway_facade_refuses_secret_context_and_configuration_mismatch_before_execution() -> None:
@@ -265,7 +284,9 @@ def test_model_gateway_facade_refuses_secret_context_and_configuration_mismatch_
 
     with pytest.raises(ModelCallRefusedError) as caught:
         asyncio.run(
-            ModelGatewayFacade(source, secrets, executor, clock=lambda: NOW).invoke("synthetic-session-token", request)
+            ModelGatewayFacade(source, secrets, executor, journal=FakeModelCallJournal(), clock=lambda: NOW).invoke(
+                "synthetic-session-token", request
+            )
         )
 
     assert caught.value.code is ModelErrorCode.ACCESS_DENIED
@@ -284,7 +305,9 @@ def test_model_gateway_facade_withholds_result_when_model_is_disabled_during_cal
 
     with pytest.raises(ModelCallRefusedError) as caught:
         asyncio.run(
-            ModelGatewayFacade(source, secrets, executor, clock=lambda: NOW).invoke("synthetic-session-token", request)
+            ModelGatewayFacade(source, secrets, executor, journal=FakeModelCallJournal(), clock=lambda: NOW).invoke(
+                "synthetic-session-token", request
+            )
         )
 
     assert caught.value.code is ModelErrorCode.MODEL_DISABLED
@@ -304,6 +327,7 @@ def test_model_gateway_facade_rejects_streaming_until_current_delivery_checks_ex
                 source,
                 FakeModelCallSecretResolver(context, provider),
                 executor,
+                journal=FakeModelCallJournal(),
                 clock=lambda: NOW,
             ).invoke("synthetic-session-token", request)
         )
