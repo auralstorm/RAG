@@ -72,6 +72,27 @@ class PostgresProviderRepository(PostgresRbacRepository):
         row = await cursor.fetchone()
         return RegisteredProvider.model_validate(row[0]) if row else None
 
+    async def provider_secret(self, reference: SecretReference) -> EncryptedSecretValue | None:
+        cursor = await self.connection.execute(
+            "SELECT key_version,ciphertext FROM provider_secrets "
+            "WHERE secret_id=%s AND version=%s AND environment=%s",
+            (reference.secret_id, reference.version, reference.environment),
+        )
+        row = await cursor.fetchone()
+        if row is None:
+            return None
+        return EncryptedSecretValue(key_version=row[0], ciphertext=bytes(row[1]))
+
+    async def proxy_secret_reference(self, proxy_id: UUID) -> SecretReference | None:
+        cursor = await self.connection.execute(
+            "SELECT secret_id,secret_version,secret_environment FROM provider_proxy_configs WHERE proxy_id=%s",
+            (proxy_id,),
+        )
+        row = await cursor.fetchone()
+        if row is None:
+            return None
+        return SecretReference(secret_id=row[0], version=row[1], environment=row[2])
+
     async def create_provider(
         self,
         provider: RegisteredProvider,

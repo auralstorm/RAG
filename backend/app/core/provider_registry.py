@@ -8,6 +8,7 @@ from psycopg import Error
 from app.adapters.postgres import postgres_transaction
 from app.core.config import Settings
 from app.modules.iam.application.rbac import RbacService
+from app.modules.model_gateway.application.execution import ProviderCallResolver
 from app.modules.model_gateway.application.providers import ProviderRegistryService
 from app.modules.model_gateway.domain.registry import ProviderRepository, ProviderUnavailable
 from app.modules.model_gateway.infrastructure.postgres_registry import PostgresProviderRepository
@@ -17,10 +18,13 @@ from app.modules.model_gateway.infrastructure.provider_secrets import (
 )
 
 
-def create_provider_registry(settings: Settings, rbac: RbacService | None) -> ProviderRegistryService | None:
+def create_provider_registry(
+    settings: Settings,
+    rbac: RbacService | None,
+) -> tuple[ProviderRegistryService | None, ProviderCallResolver | None]:
     """Disable registry routes until both current policy and private encryption keys exist."""
     if rbac is None or settings.provider_secrets_config_ref is None:
-        return None
+        return None, None
     cipher = AesGcmProviderSecretCipher(read_provider_secrets_config(settings.provider_secrets_config_ref))
 
     @asynccontextmanager
@@ -33,4 +37,7 @@ def create_provider_registry(settings: Settings, rbac: RbacService | None) -> Pr
         except Error as error:
             raise ProviderUnavailable() from error
 
-    return ProviderRegistryService(transaction, rbac.enforcer, cipher, settings.environment)
+    return (
+        ProviderRegistryService(transaction, rbac.enforcer, cipher, settings.environment),
+        ProviderCallResolver(transaction, rbac.enforcer, cipher, settings.environment),
+    )

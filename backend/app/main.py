@@ -34,7 +34,7 @@ def create_app(settings: Settings | None = None, *, telemetry: OpenTelemetry | N
     monitor = InfrastructureMonitor(configuration, observer)
     iam = create_iam_services(configuration)
     sessions, rbac = iam.sessions, iam.rbac
-    providers = create_provider_registry(configuration, rbac)
+    providers, provider_calls = create_provider_registry(configuration, rbac)
     models = create_model_registry(configuration, rbac)
 
     async def sample_metrics() -> None:
@@ -66,6 +66,7 @@ def create_app(settings: Settings | None = None, *, telemetry: OpenTelemetry | N
     application = FastAPI(
         title=configuration.app_name, version="0.1.0", lifespan=lifespan, responses=common_error_responses()
     )
+    application.state.provider_call_resolver = provider_calls
     install_error_handlers(application)
     application.add_middleware(SafeFailureMiddleware)
     application.add_middleware(

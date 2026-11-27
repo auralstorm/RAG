@@ -1,0 +1,87 @@
+"""Resolve current Provider secrets only after loading the live registry record."""
+
+from collections.abc import Callable
+from contextlib import AbstractAsyncContextManager
+from dataclasses import dataclass, field
+from uuid import UUID
+
+from pydantic import SecretStr
+
+from app.modules.model_gateway.domain.contracts import RegistryStatus
+from app.modules.model_gateway.domain.registry import (
+    ProviderRepository,
+    ProviderSecretCipher,
+    ProviderUnavailable,
+    RegisteredProvider,
+)
+from app.modules.policy.application.enforcement import PolicyEnforcer
+from app.modules.policy.domain.contracts import AccessContext
+
+
+@dataclass(frozen=True)
+class ResolvedProviderCall:
+    provider: RegisteredProvider = field(repr=False)
+    context: AccessContext = field(repr=False)
+    credential: SecretStr = field(repr=False)
+    proxy_url: SecretStr | None = field(default=None, repr=False)
+
+
+class ProviderCallResolver:
+    """Load current Admin/Chat authority, Provider state and exact encrypted Secret refs."""
+
+    def __init__(
+        self,
+        transactions: Callable[[], AbstractAsyncContextManager[ProviderRepository]],
+        enforcer: PolicyEnforcer,
+        cipher: ProviderSecretCipher,
+        environment: str,
+    ) -> None:
+        self.transactions = transactions
+        self.enforcer = enforcer
+        self.cipher = cipher
+        self.environment = environment
+
+    async def resolve_admin(
+        self,
+        token: str,
+        provider_id: UUID,
+        expected_config_version: str,
+    ) -> ResolvedProviderCall:
+        async with self.transactions() as repository:
+            policy_version = await repository.policy_version(write=False)
+            authority = await self.enforcer.load(repository, "admin", token, policy_version)
+            self.enforcer.require(authority, "model.manage")
+            provider = await repository.provider(provider_id)
+            if (
+                provider is None
+                or provider.status is not RegistryStatus.ACTIVE
+                or provider.config_version != expected_config_version
+                or provider.credential_ref is None
+                or provider.credential_ref.environment != self.environment
+                or provider.credential_ref.environment != authority.context.environment
+            ):
+                raise ProviderUnavailable()
+            encrypted_credential = await repository.provider_secret(provider.credential_ref)
+            if encrypted_credential is None:
+                raise ProviderUnavailable()
+            credential = self.cipher.decrypt(provider.credential_ref, encrypted_credential)
+            proxy_url: SecretStr | None = None
+            if provider.proxy_ref is not None:
+                proxy_reference = await repository.proxy_secret_reference(provider.proxy_ref)
+                if (
+                    proxy_reference is None
+                    or proxy_reference.environment != self.environment
+                    or proxy_reference.environment != authority.context.environment
+                ):
+                    raise ProviderUnavailable()
+                encrypted_proxy = await repository.provider_secret(proxy_reference)
+                if encrypted_proxy is None:
+                    raise ProviderUnavailable()
+                proxy_url = self.cipher.decrypt(proxy_reference, encrypted_proxy)
+            self.enforcer.require(authority, "model.manage")
+            return ResolvedProviderCall(
+                provider=provider,
+                context=authority.context,
+                credential=credential,
+                proxy_url=proxy_url,
+            )

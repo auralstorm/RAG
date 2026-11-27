@@ -63,6 +63,10 @@ class ProviderRepository(RbacRepository, Protocol):
 
     async def provider(self, provider_id: UUID, *, lock: bool = False) -> RegisteredProvider | None: ...
 
+    async def provider_secret(self, reference: SecretReference) -> EncryptedSecretValue | None: ...
+
+    async def proxy_secret_reference(self, proxy_id: UUID) -> SecretReference | None: ...
+
     async def create_provider(
         self,
         provider: RegisteredProvider,

@@ -1,15 +1,19 @@
 """Provider HTTP authorization, encrypted persistence and transactional failure on real PostgreSQL."""
 
+import asyncio
 import json
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
+from uuid import UUID
 
 import pytest
 from app.adapters.postgres import postgres_conninfo
 from app.main import create_app
+from app.modules.iam.domain.rbac import AuthorizationDenied
+from app.modules.model_gateway.application.execution import ProviderCallResolver
 from app.modules.model_gateway.domain.contracts import SecretReference
-from app.modules.model_gateway.domain.registry import EncryptedSecretValue
+from app.modules.model_gateway.domain.registry import EncryptedSecretValue, ProviderUnavailable
 from app.modules.model_gateway.infrastructure.provider_secrets import (
     AesGcmProviderSecretCipher,
     read_provider_secrets_config,
@@ -35,6 +39,7 @@ class ProviderFixture:
     rbac: RbacFixture
     clients: dict[str, TestClient]
     cipher: AesGcmProviderSecretCipher
+    provider_call_resolver: ProviderCallResolver | None
 
     @property
     def admin(self) -> TestClient:
@@ -81,13 +86,24 @@ def providers(rbac: RbacFixture, tmp_path: Path) -> Iterator[ProviderFixture]:
     initialize(path)
     settings = rbac.auth.settings.model_copy(update={"provider_secrets_config_ref": path})
     clients: dict[str, TestClient] = {}
+    resolver: ProviderCallResolver | None = None
     try:
         for actor, original in rbac.clients.items():
-            client = TestClient(create_app(settings))
+            application = create_app(settings)
+            client = TestClient(application)
             client.__enter__()
             client.cookies.update(original.cookies)
             clients[actor] = client
-        yield ProviderFixture(rbac, clients, AesGcmProviderSecretCipher(read_provider_secrets_config(path)))
+            if actor == "SUPER_ADMIN":
+                candidate = getattr(application.state, "provider_call_resolver", None)
+                if isinstance(candidate, ProviderCallResolver):
+                    resolver = candidate
+        yield ProviderFixture(
+            rbac,
+            clients,
+            AesGcmProviderSecretCipher(read_provider_secrets_config(path)),
+            resolver,
+        )
     finally:
         for client in clients.values():
             client.__exit__(None, None, None)
@@ -150,6 +166,63 @@ def test_provider_crud_retains_immutable_versions_and_encrypted_key_history(prov
         assert_private(json.dumps(audit, default=str))
         with pytest.raises(RaiseException), connection.transaction():
             connection.execute("UPDATE provider_config_versions SET configuration='{}'")
+
+
+def test_provider_call_resolver_requires_current_admin_provider_and_secret_versions(providers: ProviderFixture) -> None:
+    created = providers.create().json()
+    resolver = providers.provider_call_resolver
+    assert isinstance(resolver, ProviderCallResolver)
+    token = providers.admin.cookies.get("er_admin_access")
+    assert isinstance(token, str)
+
+    resolved = asyncio.run(
+        resolver.resolve_admin(
+            token,
+            UUID(created["id"]),
+            created["config_version"],
+        )
+    )
+    assert resolved.credential.get_secret_value() == KEY
+    assert resolved.proxy_url is not None
+    assert resolved.proxy_url.get_secret_value() == PROXY
+    assert resolved.provider.config_version == created["config_version"]
+    assert KEY not in repr(resolved) and PROXY not in repr(resolved)
+
+    with pytest.raises(ProviderUnavailable):
+        asyncio.run(
+            resolver.resolve_admin(
+                token,
+                UUID(created["id"]),
+                "stale-provider-version",
+            )
+        )
+
+    disabled = providers.write(
+        "PATCH",
+        f"{BASE}/{created['id']}",
+        expected_config_version=created["config_version"],
+        status="DISABLED",
+    )
+    assert disabled.status_code == 200
+    with pytest.raises(ProviderUnavailable):
+        asyncio.run(
+            resolver.resolve_admin(
+                token,
+                UUID(created["id"]),
+                disabled.json()["config_version"],
+            )
+        )
+
+    read_only_token = providers.clients["AUDIT_READONLY"].cookies.get("er_admin_access")
+    assert isinstance(read_only_token, str)
+    with pytest.raises(AuthorizationDenied):
+        asyncio.run(
+            resolver.resolve_admin(
+                read_only_token,
+                UUID(created["id"]),
+                disabled.json()["config_version"],
+            )
+        )
 
 
 def test_provider_current_permissions_origins_csrf_and_revocation(providers: ProviderFixture) -> None:
