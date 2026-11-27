@@ -38,7 +38,7 @@ class ModelCallAuthority:
 
 
 class ModelCallFactsSource(Protocol):
-    """Load server-derived authorization, registry, tokenizer and admission facts for each check."""
+    """Load server-derived authorization, registry and admission facts for each check."""
 
     async def resolve(self, token: str, request: ModelRequest) -> ModelCallAuthority: ...
 
@@ -89,7 +89,7 @@ class ModelGatewayFacade:
 
         initial = await self.facts.resolve(token, request)
         call = prepare_model_call(request, initial.context, initial.facts, now=self.clock())
-        reservation = await self.journal.reserve(call, initial.facts.measurement)
+        reservation = await self.journal.reserve(call)
         response: ModelResponse | None = None
         started = False
         completion = ModelCallCompletion(status="FAILED", error_code=ModelErrorCode.UNAVAILABLE)

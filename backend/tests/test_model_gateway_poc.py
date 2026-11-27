@@ -25,7 +25,6 @@ from app.modules.model_gateway.domain.contracts import (
 from app.modules.model_gateway.domain.runtime import ModelCallRefusedError
 from pydantic_settings import SettingsConfigDict
 from tests.test_model_gateway_contracts import changed, response, scenario
-from tests.test_model_tokenizers import install_tokenizer
 
 from scripts.initialize_platform_auth import initialize as initialize_auth
 from scripts.initialize_provider_secrets import initialize as initialize_secrets
@@ -41,7 +40,7 @@ def configured(tmp_path: Path) -> tuple[Settings, poc.Inventory]:
     _, _, embedding = scenario(ModelOperation.EMBEDDING)
     provider = changed(chat.provider, provider_type="openai_compatible")
     items = poc.Inventory(
-        "0008_model_call_journal",
+        "0009_optional_model_tokenizer",
         True,
         (changed(chat.model, is_default=True), changed(embedding.model, id=UUID(int=42))),
         {provider.id: provider},
@@ -53,7 +52,6 @@ def configured(tmp_path: Path) -> tuple[Settings, poc.Inventory]:
         environment="test",
         auth_platform_config_ref=auth,
         provider_secrets_config_ref=secrets,
-        model_tokenizers_config_ref=install_tokenizer(tmp_path),
         model_provider_allowed_hosts=["model.example.test"],
     )
     return settings, items
@@ -100,7 +98,6 @@ def test_invoke_blocked_before_prompt_or_network(tmp_path: Path, monkeypatch: py
     assert saved["status"] == "BLOCKED" and saved["calls"] == []
     assert {issue["code"] for issue in saved["issues"]} == {
         "JOURNAL_MIGRATION_REQUIRED",
-        "TOKENIZER_CONFIG_MISSING",
         "PROVIDER_ADAPTER_UNSUPPORTED",
         "PROVIDER_ENDPOINT_NOT_APPROVED",
     }
@@ -108,27 +105,14 @@ def test_invoke_blocked_before_prompt_or_network(tmp_path: Path, monkeypatch: py
 
 
 @pytest.mark.anyio
-@pytest.mark.parametrize("problem", ["checksum", "template", "version"])
-async def test_preflight_rejects_invalid_or_unmatched_tokenizer(tmp_path: Path, problem: str) -> None:
+@pytest.mark.parametrize("configured_path", [False, True])
+async def test_preflight_does_not_require_or_load_local_tokenizers(tmp_path: Path, configured_path: bool) -> None:
     settings, items = configured(tmp_path)
-    assert settings.model_tokenizers_config_ref is not None
-    path = settings.model_tokenizers_config_ref
-    payload = json.loads(path.read_text())
-    if problem == "checksum":
-        payload["profiles"]["tokenizer-v1"]["sha256"] = "0" * 64
-    elif problem == "template":
-        payload["profiles"]["tokenizer-v1"]["chat_template"] = None
-    else:
-        payload["profiles"]["other-version"] = payload["profiles"].pop("tokenizer-v1")
-    path.write_text(json.dumps(payload))
+    if configured_path:
+        settings = settings.model_copy(update={"model_tokenizers_config_ref": tmp_path / "absent-profile.json"})
     evidence = report()
     await poc.preflight(settings, items, evidence, None, None)
-    assert evidence.status == "BLOCKED"
-    assert {issue.code for issue in evidence.issues} == {
-        "TOKENIZER_CONFIG_INVALID" if problem == "checksum" else "MODEL_TOKENIZER_NOT_READY"
-    }
-    if problem == "template":
-        assert {issue.operation for issue in evidence.issues} == {"chat"}
+    assert evidence.status == "READY" and not evidence.issues
 
 
 def test_ambiguous_model_requires_explicit_selection_and_disabled_is_rejected(tmp_path: Path) -> None:

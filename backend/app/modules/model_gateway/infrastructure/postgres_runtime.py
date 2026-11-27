@@ -5,7 +5,7 @@ from uuid import UUID, uuid4
 
 from app.adapters.postgres import postgres_transaction
 from app.core.config import Settings
-from app.modules.model_gateway.domain.contracts import ChatRequest, ModelErrorCode, PreparedModelCall, TokenMeasurement
+from app.modules.model_gateway.domain.contracts import ModelErrorCode, PreparedModelCall, model_request_hash
 from app.modules.model_gateway.domain.runtime import (
     ModelCallCompletion,
     ModelCallRefusedError,
@@ -17,33 +17,27 @@ from psycopg.types.json import Jsonb
 
 
 class PostgresModelCallJournal:
-    """Rolling 60-second RPM/TPM reservations and deadline-bounded concurrency leases.
+    """Rolling 60-second RPM and deadline-bounded concurrency leases.
 
-    Model-row locks serialize admission with configuration writes. Reservations charge
-    input plus maximum output; actual provider usage remains separate from this budget.
-    Finishing never refunds the rolling budget or makes the request ID replayable.
+    Model-row locks serialize admission with configuration writes. Provider-reported
+    usage is recorded after execution and is never a token reservation or TPM limit.
+    Finishing never refunds RPM or makes the request ID replayable.
     """
 
     def __init__(self, settings: Settings) -> None:
         self.settings = settings
 
-    async def reserve(self, call: PreparedModelCall, measurement: TokenMeasurement) -> UUID:
-        reservation = uuid4()
-        if (
-            measurement.request_sha256 != call.request_sha256
-            or measurement.tokenizer_version != call.model.tokenizer_version
-        ):
+    async def reserve(self, call: PreparedModelCall) -> UUID:
+        if call.request_sha256 != model_request_hash(call.request):
             raise ModelCallRefusedError(ModelErrorCode.INVALID_REQUEST)
-        tokens = sum(measurement.input_tokens)
-        if isinstance(call.request, ChatRequest):
-            tokens += call.request.max_output_tokens
+        reservation = uuid4()
         deadline = min(call.request.deadline_at, call.prepared_at + timedelta(seconds=call.timeout_seconds))
         try:
             async with postgres_transaction(self.settings) as connection:
                 await connection.execute("SET LOCAL lock_timeout='5s'")
                 await connection.execute("SET LOCAL statement_timeout='5s'")
                 cursor = await connection.execute(
-                    "SELECT config_version,status,deleted_at,rpm_limit,tpm_limit,max_concurrency FROM models WHERE id=%s FOR UPDATE",
+                    "SELECT config_version,status,deleted_at,rpm_limit,max_concurrency FROM models WHERE id=%s FOR UPDATE",
                     (call.model.id,),
                 )
                 model = await cursor.fetchone()
@@ -66,20 +60,16 @@ class PostgresModelCallJournal:
                 )
                 cursor = await connection.execute(
                     "SELECT count(*) FILTER (WHERE started_at>%s-interval '60 seconds'),"
-                    "COALESCE(sum(GREATEST(reserved_tokens,COALESCE((usage->>'total_tokens')::bigint,"
-                    "COALESCE((usage->>'input_tokens')::bigint,0)+COALESCE((usage->>'output_tokens')::bigint,0)))) "
-                    "FILTER (WHERE started_at>%s-interval '60 seconds'),0),"
                     "count(*) FILTER (WHERE (status='RUNNING' OR outcome_unknown) AND lease_expires_at>%s) "
                     "FROM model_call_logs WHERE model_id=%s AND "
                     "(started_at>%s-interval '60 seconds' OR lease_expires_at>%s)",
-                    (now, now, now, call.model.id, now, now),
+                    (now, now, call.model.id, now, now),
                 )
                 usage = await cursor.fetchone()
                 assert usage is not None
                 rpm = model[3] or self.settings.model_default_rpm_limit
-                tpm = model[4] or self.settings.model_default_tpm_limit
-                concurrency = model[5] or self.settings.model_default_max_concurrency
-                if usage[0] >= rpm or usage[1] + tokens > tpm or usage[2] >= concurrency:
+                concurrency = model[4] or self.settings.model_default_max_concurrency
+                if usage[0] >= rpm or usage[1] >= concurrency:
                     raise ModelCallRefusedError(ModelErrorCode.RATE_LIMITED)
                 await connection.execute(
                     "INSERT INTO model_call_logs(reservation_id,request_id,trace_id,model_id,config_version,"
@@ -97,8 +87,8 @@ class PostgresModelCallJournal:
                         call.context.purpose.value,
                         call.request.operation,
                         call.request_sha256,
-                        tokens,
-                        Jsonb({"rpm": rpm, "tpm": tpm, "max_concurrency": concurrency, "window_seconds": 60}),
+                        None,
+                        Jsonb({"rpm": rpm, "max_concurrency": concurrency, "window_seconds": 60}),
                         now,
                         deadline,
                     ),

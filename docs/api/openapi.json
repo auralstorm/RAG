@@ -655,11 +655,18 @@
             "default": "ACTIVE"
           },
           "tokenizer_version": {
-            "maxLength": 128,
-            "minLength": 1,
-            "pattern": "\\S",
-            "title": "Tokenizer Version",
-            "type": "string"
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "pattern": "\\S",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tokenizer Version"
           },
           "tpm_limit": {
             "anyOf": [
@@ -700,7 +707,6 @@
           "vendor_model_key",
           "display_name",
           "capabilities",
-          "tokenizer_version",
           "max_input_tokens"
         ],
         "title": "CreateModel",
@@ -1064,7 +1070,14 @@
             "$ref": "#/components/schemas/RegistryStatus"
           },
           "tokenizer_version": {
-            "$ref": "#/components/schemas/ConfigurationVersion"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ConfigurationVersion"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "tpm_limit": {
             "anyOf": [
@@ -1101,7 +1114,6 @@
           "display_name",
           "status",
           "capabilities",
-          "tokenizer_version",
           "max_input_tokens",
           "vendor_model_key",
           "created_at",

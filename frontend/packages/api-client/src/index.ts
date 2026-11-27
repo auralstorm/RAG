@@ -53,7 +53,7 @@ export type CreateModel = {
   readonly vendor_model_key: string;
   readonly display_name: string;
   readonly capabilities: readonly ModelConfig['capabilities'][number][];
-  readonly tokenizer_version: string;
+  readonly tokenizer_version?: string | null;
   readonly max_input_tokens: number;
   readonly context_window?: number | null;
   readonly max_output_tokens?: number | null;
@@ -261,8 +261,10 @@ function isModelAdminView(value: unknown): value is ModelAdminView {
         'json_mode',
       ].includes(String(capability)),
     ) &&
-    typeof value.tokenizer_version === 'string' &&
-    value.tokenizer_version.trim().length > 0 &&
+    (value.tokenizer_version === null ||
+      value.tokenizer_version === undefined ||
+      (typeof value.tokenizer_version === 'string' &&
+        value.tokenizer_version.trim().length > 0)) &&
     typeof value.max_input_tokens === 'number' &&
     Number.isSafeInteger(value.max_input_tokens) &&
     value.max_input_tokens > 0 &&

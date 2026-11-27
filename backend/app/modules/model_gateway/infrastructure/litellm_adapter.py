@@ -1,10 +1,10 @@
 """LiteLLM execution adapter with bounded endpoints and stable platform result mapping."""
 
 import time
-from collections.abc import AsyncIterator, Callable, Mapping
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from typing import Any, Literal, Protocol, cast
 
-import httpx
+import httpx2 as httpx
 import litellm
 from app.modules.model_gateway.domain.contracts import (
     ChatOutput,
@@ -29,7 +29,7 @@ from litellm.exceptions import (
     RateLimitError,
     Timeout,
 )
-from litellm.llms.custom_httpx.http_handler import AsyncHTTPHandler  # type: ignore[reportMissingTypeStubs]
+from openai import AsyncOpenAI
 from pydantic import SecretStr
 
 
@@ -37,10 +37,6 @@ class LiteLLMCalls(Protocol):
     async def acompletion(self, **kwargs: Any) -> Any: ...
 
     async def aembedding(self, **kwargs: Any) -> Any: ...
-
-
-class CallHandler(Protocol):
-    async def close(self) -> None: ...
 
 
 class EndpointRejectedError(RuntimeError):
@@ -70,7 +66,12 @@ def _usage(value: object) -> ModelUsage:
     input_tokens = _get(value, "prompt_tokens")
     output_tokens = _get(value, "completion_tokens")
     total_tokens = _get(value, "total_tokens")
-    known = [item for item in (input_tokens, output_tokens, total_tokens) if isinstance(item, int) and item >= 0]
+    counts = (input_tokens, output_tokens, total_tokens)
+    if any(item is not None and (type(item) is not int or item < 0) for item in counts):
+        raise ModelExecutionError(
+            ModelFailure(code=ModelErrorCode.INVALID_RESPONSE, retryable=False, outcome_unknown=False)
+        )
+    known = [item for item in counts if item is not None]
     if not known:
         return ModelUsage(
             input_tokens=None,
@@ -84,6 +85,44 @@ def _usage(value: object) -> ModelUsage:
         total_tokens=total_tokens if isinstance(total_tokens, int) and total_tokens >= 0 else None,
         source=UsageSource.REPORTED,
     )
+
+
+class ProviderResponseCapture:
+    """Keep only usage observed on the upstream HTTP response, before SDK normalization."""
+
+    def __init__(self) -> None:
+        self.status: int | None = None
+        self.usage = _usage(None)
+        self.invalid = False
+
+    async def observe(self, response: httpx.Response) -> None:
+        self.status = response.status_code
+        await response.aread()
+        try:
+            payload: object = response.json()
+            usage = _get(payload, "usage")
+            if usage is not None and not isinstance(usage, Mapping):
+                self.invalid = response.is_success
+                return
+            self.usage = _usage(cast(Mapping[str, object] | None, usage))
+        except (ValueError, ModelExecutionError):
+            self.invalid = response.is_success
+
+    def reported_usage(self) -> ModelUsage:
+        # Some SDK paths synthesize a successful completion from upstream errors.
+        if self.invalid or self.status is None or not 200 <= self.status < 300:
+            code = ModelErrorCode.INVALID_REQUEST if self.status == 400 else ModelErrorCode.INVALID_RESPONSE
+            raise ModelExecutionError(ModelFailure(code=code, retryable=False, outcome_unknown=False))
+        return self.usage
+
+    def with_usage(self, failure: ModelFailure) -> ModelFailure:
+        if not self.invalid and self.status is not None:
+            if self.usage.source is UsageSource.REPORTED:
+                return failure.model_copy(update={"usage": self.usage})
+        return failure
+
+
+ResponseObserver = Callable[[httpx.Response], Awaitable[None]]
 
 
 def _failure(error: Exception) -> ModelFailure:
@@ -114,20 +153,22 @@ class LiteLLMAdapter:
         *,
         allowed_hosts: frozenset[str],
         client: LiteLLMCalls = litellm,
-        handler_factory: Callable[[float, str | None], CallHandler] | None = None,
+        handler_factory: Callable[[float, str | None, ResponseObserver | None], httpx.AsyncClient] | None = None,
     ) -> None:
         self.allowed_hosts = frozenset(host.lower().rstrip(".") for host in allowed_hosts)
         self.client = client
         self.handler_factory = handler_factory or self._handler
 
     @staticmethod
-    def _handler(timeout: float, proxy_url: str | None) -> CallHandler:
+    def _handler(timeout: float, proxy_url: str | None, observer: ResponseObserver | None = None) -> httpx.AsyncClient:
         proxy_transport = httpx.AsyncHTTPTransport(proxy=proxy_url, retries=0) if proxy_url else None
         direct_transport = httpx.AsyncHTTPTransport(retries=0) if proxy_url is None else proxy_transport
-        return AsyncHTTPHandler(
+        return httpx.AsyncClient(
             timeout=timeout,
             transport=direct_transport,
             follow_redirects=False,
+            trust_env=False,
+            event_hooks={"response": [observer]} if observer is not None else None,
         )
 
     def _validate_endpoint(self, call: PreparedModelCall) -> str:
@@ -172,7 +213,7 @@ class LiteLLMAdapter:
         )
 
     @staticmethod
-    def _chat_result(call: PreparedModelCall, result: object, elapsed_ms: float) -> ModelResponse:
+    def _chat_result(call: PreparedModelCall, result: object, elapsed_ms: float, usage: ModelUsage) -> ModelResponse:
         request = call.request
         if not isinstance(request, ChatRequest):
             raise ModelExecutionError(
@@ -193,7 +234,7 @@ class LiteLLMAdapter:
             )
         try:
             output = ChatOutput(content=content, finish_reason=mapped_reason)
-            return LiteLLMAdapter._response(call, output, _usage(_get(result, "usage")), elapsed_ms)
+            return LiteLLMAdapter._response(call, output, usage, elapsed_ms)
         except ValueError:
             raise ModelExecutionError(
                 ModelFailure(code=ModelErrorCode.INVALID_RESPONSE, retryable=False, outcome_unknown=False)
@@ -212,7 +253,15 @@ class LiteLLMAdapter:
             raise ModelExecutionError(
                 ModelFailure(code=ModelErrorCode.CAPABILITY_UNSUPPORTED, retryable=False, outcome_unknown=False)
             )
-        handler = self.handler_factory(call.timeout_seconds, proxy)
+        capture = ProviderResponseCapture()
+        handler = self.handler_factory(call.timeout_seconds, proxy, capture.observe)
+        sdk = AsyncOpenAI(
+            api_key=credential.get_secret_value(),
+            base_url=endpoint,
+            timeout=call.timeout_seconds,
+            max_retries=0,
+            http_client=handler,
+        )
         started = time.perf_counter()
         try:
             if isinstance(call.request, ChatRequest):
@@ -229,9 +278,9 @@ class LiteLLMAdapter:
                     timeout=call.timeout_seconds,
                     max_retries=0,
                     num_retries=0,
-                    client=handler,
+                    client=sdk,
                 )
-                return self._chat_result(call, result, (time.perf_counter() - started) * 1000)
+                return self._chat_result(call, result, (time.perf_counter() - started) * 1000, capture.reported_usage())
 
             request = call.request
             result = await self.client.aembedding(
@@ -242,7 +291,7 @@ class LiteLLMAdapter:
                 timeout=call.timeout_seconds,
                 max_retries=0,
                 num_retries=0,
-                client=handler,
+                client=sdk,
             )
             data = _get(result, "data", ())
             vectors: list[EmbeddingVector] = []
@@ -263,13 +312,19 @@ class LiteLLMAdapter:
                     numeric_values.append(float(number))
                 vectors.append(EmbeddingVector(index=index, values=tuple(numeric_values)))
             output = EmbeddingOutput(vectors=tuple(vectors))
-            return self._response(call, output, _usage(_get(result, "usage")), (time.perf_counter() - started) * 1000)
-        except ModelExecutionError:
-            raise
+            return self._response(call, output, capture.reported_usage(), (time.perf_counter() - started) * 1000)
+        except ModelExecutionError as error:
+            raise ModelExecutionError(capture.with_usage(error.failure)) from None
         except Exception as error:
-            raise ModelExecutionError(_failure(error)) from None
+            if capture.invalid or (
+                isinstance(error, ValueError) and capture.status is not None and 200 <= capture.status < 300
+            ):
+                failure = ModelFailure(code=ModelErrorCode.INVALID_RESPONSE, retryable=False, outcome_unknown=False)
+            else:
+                failure = _failure(error)
+            raise ModelExecutionError(capture.with_usage(failure)) from None
         finally:
-            await handler.close()
+            await sdk.close()
 
     async def stream(
         self,
@@ -285,7 +340,14 @@ class LiteLLMAdapter:
             )
         endpoint = self._validate_endpoint(call)
         proxy = self._proxy_url(proxy_url)
-        handler = self.handler_factory(call.timeout_seconds, proxy)
+        handler = self.handler_factory(call.timeout_seconds, proxy, None)
+        sdk = AsyncOpenAI(
+            api_key=credential.get_secret_value(),
+            base_url=endpoint,
+            timeout=call.timeout_seconds,
+            max_retries=0,
+            http_client=handler,
+        )
         started = time.perf_counter()
         sequence = 0
         content: list[str] = []
@@ -310,7 +372,7 @@ class LiteLLMAdapter:
                 timeout=call.timeout_seconds,
                 max_retries=0,
                 num_retries=0,
-                client=handler,
+                client=sdk,
             )
             if not hasattr(result, "__aiter__"):
                 raise ModelExecutionError(
@@ -383,4 +445,4 @@ class LiteLLMAdapter:
                 failure=_failure(error),
             )
         finally:
-            await handler.close()
+            await sdk.close()

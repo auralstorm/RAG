@@ -610,7 +610,7 @@ export interface components {
       /** @default ACTIVE */
       readonly status: components['schemas']['RegistryStatus'];
       /** Tokenizer Version */
-      readonly tokenizer_version: string;
+      readonly tokenizer_version?: string | null;
       /** Tpm Limit */
       readonly tpm_limit?: number | null;
       /** Vendor Model Key */
@@ -760,7 +760,8 @@ export interface components {
        */
       readonly schema_version: '1.0';
       readonly status: components['schemas']['RegistryStatus'];
-      readonly tokenizer_version: components['schemas']['ConfigurationVersion'];
+      readonly tokenizer_version?:
+        components['schemas']['ConfigurationVersion'] | null;
       /** Tpm Limit */
       readonly tpm_limit?: number | null;
       readonly updated_at: components['schemas']['UtcTimestamp'];

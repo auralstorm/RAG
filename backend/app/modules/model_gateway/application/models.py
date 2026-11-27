@@ -157,7 +157,7 @@ class ModelRegistryService:
         vendor_model_key: str,
         display_name: str,
         capabilities: frozenset[ModelCapability],
-        tokenizer_version: str,
+        tokenizer_version: str | None,
         max_input_tokens: int,
         context_window: int | None,
         max_output_tokens: int | None,

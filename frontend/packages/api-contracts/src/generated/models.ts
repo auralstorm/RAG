@@ -110,7 +110,9 @@ export interface components {
        */
       readonly schema_version: '1.0';
       readonly status: components['schemas']['RegistryStatus'];
-      readonly tokenizer_version: components['schemas']['ConfigurationVersion'];
+      /** @default null */
+      readonly tokenizer_version:
+        components['schemas']['ConfigurationVersion'] | null;
       /**
        * Tpm Limit
        * @default null

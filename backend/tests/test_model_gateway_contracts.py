@@ -44,7 +44,6 @@ from app.modules.model_gateway.domain.contracts import (
     SecretReference,
     StoredModelConfig,
     StoredProvider,
-    TokenMeasurement,
     UsageSource,
     model_request_hash,
 )
@@ -154,11 +153,6 @@ def scenario(operation: ModelOperation = ModelOperation.CHAT) -> tuple[ModelRequ
         model=model,
         allowed_model_ids=frozenset({MODEL}),
         allowed_operations=frozenset({operation}),
-        measurement=TokenMeasurement(
-            request_sha256=model_request_hash(request),
-            tokenizer_version="tokenizer-v1",
-            input_tokens=(3, 3) if operation is ModelOperation.EMBEDDING else (5,),
-        ),
         capabilities_verified=True,
         endpoint_approved=True,
         admission_allowed=True,
@@ -244,8 +238,8 @@ class FakeModelCallJournal:
         self.calls: list[PreparedModelCall] = []
         self.completions: list[ModelCallCompletion] = []
 
-    async def reserve(self, call: PreparedModelCall, measurement: TokenMeasurement) -> UUID:
-        assert measurement.request_sha256 == call.request_sha256
+    async def reserve(self, call: PreparedModelCall) -> UUID:
+        assert model_request_hash(call.request) == call.request_sha256
         self.calls.append(call)
         return call.request.request_id
 
@@ -386,11 +380,10 @@ def test_provider_endpoints_cannot_embed_secret_material(url: str) -> None:
         ("capabilities", ModelErrorCode.CAPABILITY_UNSUPPORTED),
         ("deadline", ModelErrorCode.DEADLINE_EXCEEDED),
         ("admission", ModelErrorCode.RATE_LIMITED),
-        ("measurement", ModelErrorCode.INVALID_REQUEST),
-        ("context_window", ModelErrorCode.INVALID_REQUEST),
+        ("max_output", ModelErrorCode.INVALID_REQUEST),
     ],
 )
-def test_model_calls_require_current_permissions_registry_and_measured_limits(error: str, code: ModelErrorCode) -> None:
+def test_model_calls_require_current_permissions_registry_and_output_limits(error: str, code: ModelErrorCode) -> None:
     request, context, facts = scenario()
     access: AccessContext | None = context
     if error == "missing_context":
@@ -428,14 +421,8 @@ def test_model_calls_require_current_permissions_registry_and_measured_limits(er
         request = changed(request, deadline_at=NOW)
     elif error == "admission":
         facts = changed(facts, admission_allowed=False)
-    elif error == "measurement":
-        facts = changed(facts, measurement=changed(facts.measurement, request_sha256="b" * 64))
-    else:
-        facts = changed(
-            facts,
-            model=changed(facts.model, context_window=60),
-            measurement=changed(facts.measurement, input_tokens=(55,)),
-        )
+    elif error == "max_output":
+        request = changed(request, max_output_tokens=31)
     with pytest.raises(ModelCallRefusedError) as caught:
         prepare_model_call(request, access, facts, now=NOW)
     assert caught.value.code is code
@@ -447,13 +434,11 @@ def test_streaming_json_and_embedding_capabilities_are_exact_not_inferred() -> N
     request = changed(request, stream=True)
     facts = changed(
         facts,
-        measurement=changed(facts.measurement, request_sha256=model_request_hash(request)),
         model=changed(facts.model, capabilities=frozenset({ModelCapability.CHAT})),
     )
     with pytest.raises(ModelCallRefusedError, match="CAPABILITY"):
         prepare_model_call(request, context, facts, now=NOW)
     request = changed(request, stream=False, response_format="json_object")
-    facts = changed(facts, measurement=changed(facts.measurement, request_sha256=model_request_hash(request)))
     with pytest.raises(ModelCallRefusedError, match="CAPABILITY"):
         prepare_model_call(request, context, facts, now=NOW)
     embedding_request, context, embedding_facts = scenario(ModelOperation.EMBEDDING)
@@ -637,3 +622,13 @@ def test_json_mode_rejects_invalid_or_nonfinite_json(content: str) -> None:
         )
     valid = changed(response(request), output=ChatOutput(content='{"ok":true}', finish_reason="stop"))
     assert validate_model_response(request, valid).request_id == REQUEST
+
+
+def test_hosted_input_length_is_delegated_without_a_local_tokenizer() -> None:
+    request, context, facts = scenario()
+    assert isinstance(request, ChatRequest)
+    facts = changed(facts, model=changed(facts.model, tokenizer_version=None, max_input_tokens=1))
+    request = changed(request, messages=(ChatMessage(role="user", content="input " * 1000),))
+    prepared = prepare_model_call(request, context, facts, now=NOW)
+    assert prepared.request == request
+    assert prepared.request_sha256 == model_request_hash(request)

@@ -1,4 +1,4 @@
-"""Private ports for token measurement and durable single-attempt admission."""
+"""Private ports for durable single-attempt admission and completion."""
 
 from dataclasses import dataclass, field
 from typing import Literal, Protocol
@@ -7,11 +7,8 @@ from uuid import UUID
 from app.modules.model_gateway.domain.contracts import (
     ModelErrorCode,
     ModelFailure,
-    ModelRequest,
     ModelUsage,
     PreparedModelCall,
-    StoredModelConfig,
-    TokenMeasurement,
 )
 
 
@@ -33,10 +30,6 @@ class ModelRuntimeUnavailable(RuntimeError):
     """Admission or usage persistence cannot be completed safely."""
 
 
-class ModelTokenMeter(Protocol):
-    async def measure(self, request: ModelRequest, model: StoredModelConfig) -> TokenMeasurement: ...
-
-
 @dataclass(frozen=True)
 class ModelCallCompletion:
     status: Literal["SUCCEEDED", "FAILED", "CANCELLED"]
@@ -52,6 +45,6 @@ class ModelCallJournal(Protocol):
     Unknown outcomes retain their concurrency reservation until the original deadline.
     """
 
-    async def reserve(self, call: PreparedModelCall, measurement: TokenMeasurement) -> UUID: ...
+    async def reserve(self, call: PreparedModelCall) -> UUID: ...
 
     async def finish(self, reservation_id: UUID, completion: ModelCallCompletion) -> None: ...

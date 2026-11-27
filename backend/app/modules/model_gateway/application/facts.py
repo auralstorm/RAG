@@ -16,7 +16,6 @@ from app.modules.model_gateway.domain.contracts import (
     PreparedModelCall,
 )
 from app.modules.model_gateway.domain.model_registry import ModelRegistryTransaction
-from app.modules.model_gateway.domain.runtime import ModelTokenMeter
 from app.modules.policy.application.enforcement import PolicyEnforcer
 
 
@@ -37,7 +36,6 @@ class ProductionModelCallFactsSource:
         self,
         transactions: ModelRegistryTransaction,
         enforcer: PolicyEnforcer,
-        meter: ModelTokenMeter,
         scope: ModelCallScope,
         *,
         allowed_hosts: frozenset[str],
@@ -45,7 +43,6 @@ class ProductionModelCallFactsSource:
     ) -> None:
         self.transactions = transactions
         self.enforcer = enforcer
-        self.meter = meter
         self.scope = scope
         self.allowed_hosts = frozenset(host.lower().rstrip(".") for host in allowed_hosts)
         self.max_request_bytes = max_request_bytes
@@ -76,7 +73,6 @@ class ProductionModelCallFactsSource:
             if provider is None:
                 raise ModelCallRefusedError(ModelErrorCode.PROVIDER_DISABLED)
 
-        measurement = await self.meter.measure(request, model)
         url = provider.base_url
         return ModelCallAuthority(
             context=authority.context,
@@ -90,7 +86,6 @@ class ProductionModelCallFactsSource:
                     if self.scope.application == "chat"
                     else {ModelOperation.CHAT, ModelOperation.EMBEDDING}
                 ),
-                measurement=measurement,
                 capabilities_verified=provider.provider_type == "openai_compatible",
                 endpoint_approved=url.scheme == "https" and (url.host or "").lower().rstrip(".") in self.allowed_hosts,
                 # Eligibility only: Facade must acquire the journal's atomic reservation before IO.

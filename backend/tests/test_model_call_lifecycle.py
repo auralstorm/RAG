@@ -11,7 +11,6 @@ from app.modules.model_gateway.domain.contracts import (
     ModelErrorCode,
     ModelResponse,
     PreparedModelCall,
-    TokenMeasurement,
 )
 from app.modules.model_gateway.domain.registry import RegisteredProvider
 from app.modules.model_gateway.domain.runtime import (
@@ -38,7 +37,7 @@ async def test_admission_failure_never_resolves_secrets_or_calls_provider() -> N
     executor = FakeModelCallExecutor()
 
     class DeniedJournal(FakeModelCallJournal):
-        async def reserve(self, call: PreparedModelCall, measurement: TokenMeasurement) -> UUID:
+        async def reserve(self, call: PreparedModelCall) -> UUID:
             raise ModelCallRefusedError(ModelErrorCode.RATE_LIMITED)
 
     class NoSecrets:

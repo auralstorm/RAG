@@ -197,3 +197,63 @@ it('gets fresh CSRF for model writes and binds update to the viewed configuratio
     'b'.repeat(64),
   );
 });
+
+it.each([null, undefined])(
+  'accepts hosted models without tokenizer metadata (%s)',
+  async (tokenizerVersion) => {
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValueOnce(
+      json({
+        items: [{ ...model, tokenizer_version: tokenizerVersion }],
+        total: 1,
+        page: 1,
+        page_size: 20,
+      }),
+    );
+    const client = createApiClient('https://api.example/backend/', fetcher);
+    await expect(
+      client.models.list(provider.id, { page: 1, page_size: 20 }),
+    ).resolves.toMatchObject({
+      total: 1,
+    });
+  },
+);
+
+it('creates without tokenizer metadata and explicitly clears it in updates', async () => {
+  const fetcher = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(json({ csrf_token: 'c'.repeat(64) }))
+    .mockResolvedValueOnce(json({ ...model, tokenizer_version: null }, 201))
+    .mockResolvedValueOnce(json({ csrf_token: 'c'.repeat(64) }))
+    .mockResolvedValueOnce(json({ ...model, tokenizer_version: null }));
+  const client = createApiClient('https://api.example/backend/', fetcher);
+  await expect(
+    client.models.create(provider.id, {
+      expected_policy_version: 'rbac-v1:1',
+      confirm: true,
+      vendor_model_key: model.vendor_model_key,
+      display_name: model.display_name,
+      capabilities: ['chat'],
+      max_input_tokens: 32000,
+      context_window: 32768,
+      max_output_tokens: 4096,
+    }),
+  ).resolves.toMatchObject({ tokenizer_version: null });
+  await expect(
+    client.models.update(model.id, {
+      expected_policy_version: 'rbac-v1:1',
+      expected_config_version: model.config_version,
+      confirm: true,
+      tokenizer_version: null,
+    }),
+  ).resolves.toMatchObject({ tokenizer_version: null });
+  const createBody = fetcher.mock.calls[1]?.[1]?.body;
+  const updateBody = fetcher.mock.calls[3]?.[1]?.body;
+  expect(typeof createBody).toBe('string');
+  expect(typeof updateBody).toBe('string');
+  expect(JSON.parse(String(createBody))).not.toHaveProperty(
+    'tokenizer_version',
+  );
+  expect(JSON.parse(String(updateBody))).toMatchObject({
+    tokenizer_version: null,
+  });
+});

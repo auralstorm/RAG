@@ -39,7 +39,7 @@ class CreateModel(ModelMutation):
     vendor_model_key: str = Field(min_length=1, max_length=256, pattern=r"\S", repr=False)
     display_name: str = Field(min_length=1, max_length=128, pattern=r"\S")
     capabilities: frozenset[ModelCapability] = Field(min_length=1)
-    tokenizer_version: str = Field(min_length=1, max_length=128, pattern=r"\S")
+    tokenizer_version: str | None = Field(default=None, min_length=1, max_length=128, pattern=r"\S")
     max_input_tokens: int = Field(gt=0, strict=True)
     context_window: int | None = Field(default=None, gt=0, strict=True)
     max_output_tokens: int | None = Field(default=None, gt=0, strict=True)
@@ -99,7 +99,7 @@ class UpdateModel(ModelVersionMutation):
     @model_validator(mode="after")
     def require_valid_update(self) -> Self:
         changed = self.model_fields_set - {"expected_policy_version", "expected_config_version", "confirm"}
-        nullable = {"context_window", "max_output_tokens", "embedding_dimension", "max_batch_size"}
+        nullable = {"context_window", "max_output_tokens", "embedding_dimension", "max_batch_size", "tokenizer_version"}
         if not changed or any(getattr(self, field) is None and field not in nullable for field in changed):
             raise ValueError("Model update must include non-null changed fields")
         candidate = self.model_dump(exclude_unset=True)

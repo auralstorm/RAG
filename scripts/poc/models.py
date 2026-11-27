@@ -35,7 +35,6 @@ from app.modules.model_gateway.domain.contracts import (
 )
 from app.modules.model_gateway.domain.runtime import ModelCallRefusedError, ModelExecutionError
 from app.modules.model_gateway.infrastructure.postgres_models import PostgresModelRegistryRepository
-from app.modules.model_gateway.infrastructure.tokenizers import LocalModelTokenMeter
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -98,7 +97,15 @@ async def inventory(settings: Settings) -> Inventory:
         await connection.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
         await connection.execute("SET LOCAL statement_timeout='5s'")
         revision = await (await connection.execute("SELECT version_num FROM alembic_version")).fetchone()
-        journal = await (await connection.execute("SELECT to_regclass('model_call_logs') IS NOT NULL")).fetchone()
+        journal = await (
+            await connection.execute(
+                "SELECT to_regclass('model_call_logs') IS NOT NULL AND "
+                "EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema=current_schema() "
+                "AND table_name='model_call_logs' AND column_name='reserved_tokens' AND is_nullable='YES') AND "
+                "EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema=current_schema() "
+                "AND table_name='models' AND column_name='tokenizer_version' AND is_nullable='YES')"
+            )
+        ).fetchone()
         repository = PostgresModelRegistryRepository(connection)
         models: list[StoredModelConfig] = []
         page = 1
@@ -180,14 +187,6 @@ async def preflight(
         # Validate deployment encryption keys without decrypting any provider credential.
         create_provider_registry(settings, iam.rbac)
     selected = select_models(items, report, chat_id, embedding_id)
-    meter: LocalModelTokenMeter | None = None
-    if settings.model_tokenizers_config_ref is None:
-        report.issues.append(Issue(code="TOKENIZER_CONFIG_MISSING"))
-    else:
-        try:
-            meter = LocalModelTokenMeter(settings.model_tokenizers_config_ref)
-        except Exception:
-            report.issues.append(Issue(code="TOKENIZER_CONFIG_INVALID"))
     for selection in selected:
         model, operation = selection.model, selection.operation
         codes: list[str] = []
@@ -206,17 +205,6 @@ async def preflight(
                 codes.append("PROVIDER_CREDENTIAL_NOT_CONFIGURED")
         if operation == "embedding" and (model.max_batch_size or 0) < 2:
             codes.append("EMBEDDING_BATCH_TOO_SMALL")
-        if meter is not None:
-            try:
-                measurement = await meter.measure(smoke_request(selection), model)
-                if max(measurement.input_tokens) > model.max_input_tokens:
-                    codes.append("INPUT_TOKEN_LIMIT")
-                if operation == "chat" and sum(measurement.input_tokens) + min(16, model.max_output_tokens or 16) > (
-                    model.context_window or 0
-                ):
-                    codes.append("CONTEXT_TOKEN_LIMIT")
-            except ModelCallRefusedError:
-                codes.append("MODEL_TOKENIZER_NOT_READY")
         report.issues.extend(Issue(code=code, operation=operation, model_id=model.id) for code in codes)
     report.status = "BLOCKED" if report.issues else "READY"
     return selected

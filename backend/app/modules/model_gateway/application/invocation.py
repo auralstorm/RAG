@@ -69,20 +69,12 @@ def _require_model_access(
 def prepare_model_call(
     request: ModelRequest, context: AccessContext | None, facts: ModelCallFacts, *, now: datetime
 ) -> PreparedModelCall:
-    """Require independently current allowlists, registry/credential facts, token evidence and admission."""
+    """Require independently current allowlists, registry/credential facts and admission."""
     context = _require_model_access(request, context, facts, now=now)
     provider, model = facts.provider, facts.model
     if not facts.admission_allowed:
         raise ModelCallRefusedError(ModelErrorCode.RATE_LIMITED)
-    measurement = facts.measurement
     digest = model_request_hash(request)
-    if measurement.request_sha256 != digest or measurement.tokenizer_version != model.tokenizer_version:
-        raise ModelCallRefusedError(ModelErrorCode.INVALID_REQUEST)
-    count = len(request.texts) if isinstance(request, EmbeddingRequest) else 1
-    if len(measurement.input_tokens) != count or any(
-        tokens > model.max_input_tokens for tokens in measurement.input_tokens
-    ):
-        raise ModelCallRefusedError(ModelErrorCode.INVALID_REQUEST)
     if isinstance(request, ChatRequest):
         if (
             request.stream
@@ -95,7 +87,6 @@ def prepare_model_call(
             model.max_output_tokens is None
             or model.context_window is None
             or request.max_output_tokens > model.max_output_tokens
-            or measurement.input_tokens[0] + request.max_output_tokens > model.context_window
         ):
             raise ModelCallRefusedError(ModelErrorCode.INVALID_REQUEST)
     elif isinstance(request, EmbeddingRequest):

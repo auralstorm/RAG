@@ -23,7 +23,7 @@ export interface ModelFormValues {
   readonly supports_streaming: boolean;
   readonly supports_function_call: boolean;
   readonly supports_json_mode: boolean;
-  readonly tokenizer_version: string;
+  readonly tokenizer_version?: string | undefined;
   readonly max_input_tokens: number;
   readonly context_window?: number | undefined;
   readonly max_output_tokens?: number | undefined;
@@ -117,7 +117,9 @@ export function useModelManagement() {
       vendor_model_key: values.vendor_model_key.trim(),
       display_name: values.display_name.trim(),
       capabilities,
-      tokenizer_version: values.tokenizer_version.trim(),
+      ...(values.tokenizer_version === undefined
+        ? {}
+        : { tokenizer_version: values.tokenizer_version.trim() || null }),
       max_input_tokens: values.max_input_tokens,
       context_window: hasChat ? (values.context_window ?? null) : null,
       max_output_tokens: hasChat ? (values.max_output_tokens ?? null) : null,

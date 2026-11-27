@@ -43,7 +43,7 @@ function valuesFromModel(model: ModelAdminView): ModelFormValues {
     supports_streaming: model.capabilities.includes('streaming'),
     supports_function_call: model.capabilities.includes('tool_call'),
     supports_json_mode: model.capabilities.includes('json_mode'),
-    tokenizer_version: model.tokenizer_version,
+    tokenizer_version: model.tokenizer_version ?? undefined,
     max_input_tokens: model.max_input_tokens,
     context_window: model.context_window ?? undefined,
     max_output_tokens: model.max_output_tokens ?? undefined,
@@ -72,7 +72,6 @@ function defaultValues(
     supports_streaming: true,
     supports_function_call: false,
     supports_json_mode: false,
-    tokenizer_version: 'tokenizer-v1',
     max_input_tokens: 32000,
     context_window: 32768,
     max_output_tokens: 4096,
@@ -347,21 +346,6 @@ export function ModelEditor({
               />
             </Form.Item>
             <Form.Item
-              label="Tokenizer 版本"
-              name="tokenizer_version"
-              extra="用于调用侧 Token 计量与上下文处理。"
-              rules={[
-                {
-                  required: true,
-                  whitespace: true,
-                  max: 128,
-                  message: '请输入 Tokenizer 版本。',
-                },
-              ]}
-            >
-              <Input maxLength={128} />
-            </Form.Item>
-            <Form.Item
               label="最大输入 Token"
               name="max_input_tokens"
               rules={[
@@ -547,6 +531,20 @@ export function ModelEditor({
                 label: '高级配置',
                 children: (
                   <div className={styles.formGrid ?? ''}>
+                    <Form.Item
+                      label="Tokenizer 版本（可选）"
+                      name="tokenizer_version"
+                      extra="仅保留分词元数据，不参与当前托管模型调用准入。"
+                      rules={[
+                        {
+                          whitespace: true,
+                          max: 128,
+                          message: '请输入有效版本或留空。',
+                        },
+                      ]}
+                    >
+                      <Input maxLength={128} allowClear />
+                    </Form.Item>
                     <Form.Item label="每分钟请求上限" name="rpm_limit">
                       <InputNumber
                         min={1}
@@ -554,8 +552,13 @@ export function ModelEditor({
                         className={styles.numberInput ?? ''}
                       />
                     </Form.Item>
-                    <Form.Item label="每分钟 Token 上限" name="tpm_limit">
+                    <Form.Item
+                      label="每分钟 Token 上限"
+                      name="tpm_limit"
+                      extra="当前 MVP 未执行 TPM 限流；历史配置值仅保留展示。"
+                    >
                       <InputNumber
+                        disabled
                         min={1}
                         precision={0}
                         className={styles.numberInput ?? ''}

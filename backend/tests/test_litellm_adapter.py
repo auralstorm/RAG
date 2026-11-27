@@ -3,6 +3,7 @@
 from collections.abc import AsyncIterator
 from typing import Any
 
+import httpx2 as httpx
 import pytest
 from app.modules.model_gateway.application.invocation import (
     prepare_model_call,
@@ -20,6 +21,7 @@ from app.modules.model_gateway.infrastructure.litellm_adapter import (
     EndpointRejectedError,
     LiteLLMAdapter,
     ModelExecutionError,
+    ResponseObserver,
 )
 from pydantic import HttpUrl, SecretStr
 from tests.test_model_gateway_contracts import NOW, scenario
@@ -36,21 +38,17 @@ class FakeLiteLLM:
         self.chat_calls.append(kwargs)
         if isinstance(self.chat_response, Exception):
             raise self.chat_response
+        for observer in kwargs["client"]._client.event_hooks.get("response", []):
+            await observer(httpx.Response(200, json=self.chat_response))
         return self.chat_response
 
     async def aembedding(self, **kwargs: Any) -> object:
         self.embedding_calls.append(kwargs)
         if isinstance(self.embedding_response, Exception):
             raise self.embedding_response
+        for observer in kwargs["client"]._client.event_hooks.get("response", []):
+            await observer(httpx.Response(200, json=self.embedding_response))
         return self.embedding_response
-
-
-class FakeHandler:
-    def __init__(self) -> None:
-        self.closed = False
-
-    async def close(self) -> None:
-        self.closed = True
 
 
 def prepared(operation: ModelOperation) -> PreparedModelCall:
@@ -67,8 +65,8 @@ def prepared(operation: ModelOperation) -> PreparedModelCall:
     return prepare_model_call(request, context, current_facts, now=NOW)
 
 
-def handler_factory(_timeout: float, _proxy_url: str | None) -> FakeHandler:
-    return FakeHandler()
+def handler_factory(_timeout: float, _proxy_url: str | None, observer: ResponseObserver | None) -> httpx.AsyncClient:
+    return httpx.AsyncClient(timeout=_timeout, event_hooks={"response": [observer]} if observer is not None else None)
 
 
 @pytest.mark.anyio
@@ -176,3 +174,141 @@ async def test_adapter_rejects_unapproved_endpoint_before_calling_sdk() -> None:
     with pytest.raises(EndpointRejectedError):
         await adapter.invoke(call, credential=SecretStr("synthetic-key"))
     assert provider.chat_calls == []
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("operation", [ModelOperation.CHAT, ModelOperation.EMBEDDING])
+@pytest.mark.parametrize(
+    "upstream_usage,source,counts",
+    [
+        (None, "UNAVAILABLE", (None, None, None)),
+        ({}, "UNAVAILABLE", (None, None, None)),
+        ({"prompt_tokens": 7, "completion_tokens": 2, "total_tokens": 9}, "REPORTED", (7, 2, 9)),
+        ({"prompt_tokens": 7, "total_tokens": 7}, "REPORTED", (7, None, 7)),
+        ({"total_tokens": 3}, "REPORTED", (None, None, 3)),
+        ({"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}, "REPORTED", (0, 0, 0)),
+    ],
+)
+async def test_real_sdk_preserves_only_raw_upstream_usage(
+    operation: ModelOperation, upstream_usage: object, source: str, counts: tuple[int | None, ...]
+) -> None:
+    """Exercise the installed SDK over HTTP, including its missing-field zero defaults."""
+    requests: list[httpx.Request] = []
+
+    def reply(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        payload: dict[str, object] = {
+            "id": "synthetic-completion",
+            "created": 1,
+            "model": "synthetic",
+            "object": "chat.completion",
+            "choices": [{"index": 0, "message": {"role": "assistant", "content": "answer"}, "finish_reason": "stop"}],
+        }
+        if operation is ModelOperation.EMBEDDING:
+            payload = {
+                "object": "list",
+                "model": "synthetic",
+                "data": [
+                    {"object": "embedding", "index": 0, "embedding": [1.0, 0.0, 0.0]},
+                    {"object": "embedding", "index": 1, "embedding": [0.0, 1.0, 0.0]},
+                ],
+            }
+        if upstream_usage is not None:
+            payload["usage"] = upstream_usage
+        return httpx.Response(200, json=payload)
+
+    def factory(timeout: float, proxy: str | None, observer: ResponseObserver | None) -> httpx.AsyncClient:
+        assert proxy is None and observer is not None
+        return httpx.AsyncClient(
+            timeout=timeout,
+            transport=httpx.MockTransport(reply),
+            event_hooks={"response": [observer]},
+            follow_redirects=False,
+        )
+
+    call = prepared(operation)
+    adapter = LiteLLMAdapter(allowed_hosts=frozenset({"dashscope.aliyuncs.com"}), handler_factory=factory)
+    result = await adapter.invoke(call, credential=SecretStr("synthetic-key"))
+    assert len(requests) == 1
+    assert requests[0].url.path.endswith("/chat/completions" if operation is ModelOperation.CHAT else "/embeddings")
+    assert result.usage.source.value == source
+    assert (result.usage.input_tokens, result.usage.output_tokens, result.usage.total_tokens) == counts
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    "invalid",
+    [
+        "invalid",
+        {"prompt_tokens": -1},
+        {"prompt_tokens": True},
+        {"prompt_tokens": 3, "completion_tokens": 2, "total_tokens": 1},
+    ],
+)
+async def test_invalid_raw_usage_is_a_safe_response_error(invalid: object) -> None:
+    provider = FakeLiteLLM(
+        chat_response={
+            "choices": [{"message": {"content": "private-answer"}, "finish_reason": "stop"}],
+            "usage": invalid,
+        }
+    )
+    adapter = LiteLLMAdapter(
+        allowed_hosts=frozenset({"dashscope.aliyuncs.com"}), client=provider, handler_factory=handler_factory
+    )
+    with pytest.raises(ModelExecutionError) as caught:
+        await adapter.invoke(prepared(ModelOperation.CHAT), credential=SecretStr("synthetic-key"))
+    assert caught.value.failure.code is ModelErrorCode.INVALID_RESPONSE
+    assert "private-answer" not in str(caught.value)
+
+
+@pytest.mark.anyio
+async def test_invalid_answer_retains_reported_usage_on_failure() -> None:
+    provider = FakeLiteLLM(
+        chat_response={
+            "choices": [{"message": {"content": ""}, "finish_reason": "length"}],
+            "usage": {"prompt_tokens": 7, "completion_tokens": 2, "total_tokens": 9},
+        }
+    )
+    adapter = LiteLLMAdapter(
+        allowed_hosts=frozenset({"dashscope.aliyuncs.com"}), client=provider, handler_factory=handler_factory
+    )
+    with pytest.raises(ModelExecutionError) as caught:
+        await adapter.invoke(prepared(ModelOperation.CHAT), credential=SecretStr("synthetic-key"))
+    assert caught.value.failure.code is ModelErrorCode.INVALID_RESPONSE
+    assert caught.value.failure.usage is not None
+    assert caught.value.failure.usage.source.value == "REPORTED"
+    assert caught.value.failure.usage.total_tokens == 9
+
+
+@pytest.mark.anyio
+async def test_real_sdk_rate_limit_preserves_raw_error_usage_without_retrying() -> None:
+    requests: list[httpx.Request] = []
+
+    def reply(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(
+            429,
+            json={
+                "error": {"message": "private-provider-body", "type": "rate_limit_error", "code": "rate_limit"},
+                "usage": {"prompt_tokens": 7, "total_tokens": 7},
+            },
+        )
+
+    def factory(timeout: float, proxy: str | None, observer: ResponseObserver | None) -> httpx.AsyncClient:
+        assert observer is not None
+        return httpx.AsyncClient(
+            timeout=timeout,
+            transport=httpx.MockTransport(reply),
+            event_hooks={"response": [observer]},
+            follow_redirects=False,
+        )
+
+    adapter = LiteLLMAdapter(allowed_hosts=frozenset({"dashscope.aliyuncs.com"}), handler_factory=factory)
+    with pytest.raises(ModelExecutionError) as caught:
+        await adapter.invoke(prepared(ModelOperation.CHAT), credential=SecretStr("synthetic-key"))
+    assert len(requests) == 1
+    assert caught.value.failure.code is ModelErrorCode.RATE_LIMITED
+    assert caught.value.failure.usage is not None
+    assert caught.value.failure.usage.input_tokens == caught.value.failure.usage.total_tokens == 7
+    assert caught.value.failure.usage.output_tokens is None
+    assert "private-provider-body" not in repr(caught.value.failure)

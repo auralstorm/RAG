@@ -58,7 +58,7 @@ class LocalModelTokenMeter:
             self.profiles[version] = InstalledTokenizer(tokenizer, profile.chat_template)
 
     async def measure(self, request: ModelRequest, model: StoredModelConfig) -> TokenMeasurement:
-        profile = self.profiles.get(model.tokenizer_version)
+        profile = self.profiles.get(model.tokenizer_version) if model.tokenizer_version else None
         if profile is None:
             raise ModelCallRefusedError(ModelErrorCode.CONFIG_MISMATCH)
         return await asyncio.to_thread(self._measure, profile, request, model)
@@ -88,6 +88,7 @@ class LocalModelTokenMeter:
         counts = tuple(len(profile.tokenizer.encode(text, add_special_tokens=add_special_tokens).ids) for text in texts)
         if any(count <= 0 for count in counts):
             raise ModelCallRefusedError(ModelErrorCode.INVALID_REQUEST)
+        assert model.tokenizer_version is not None
         return TokenMeasurement(
             request_sha256=model_request_hash(request),
             tokenizer_version=model.tokenizer_version,

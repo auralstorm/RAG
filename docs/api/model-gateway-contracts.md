@@ -22,7 +22,7 @@
 | providers.base_url / proxy_config | StoredProvider 私有端点/代理引用，不接受端点内用户名、密码、Query 或 Fragment；真实网络准入和 DNS/代理/重定向约束由 Adapter/平台配置验证 |
 | models.model_key | StoredModelConfig.vendor_model_key 保留供应商路由标识，公开 ModelConfig 用稳定 ID/展示名/配置版本；不将供应商 Key/原始路由名暴露到回答、日志或前端 |
 | models.embedding_dimension / capabilities | 维度与 embedding 能力同时存在，Streaming/Tool Calling/JSON Mode 依赖 Chat；Token、批量与能力按实际注册配置校验 |
-| 模型默认项、权重、限流 | ModelConfig 元数据保留 is_default、weight、rpm/tpm/max_concurrency；唯一默认配置、实际限流/并发和选择规则在 P2 验收，未实现 V2.0 动态路由或预算账本 |
+| 模型默认项、权重、限流 | ModelConfig 元数据保留 is_default、weight、rpm/tpm/max_concurrency；唯一默认配置、RPM/并发和选择规则在 P2 验收；TPM 字段仅兼容保留、不执行准入，未实现 V2.0 动态路由或预算账本 |
 | config / Token / retry 无类型字典 | 请求按 operation 判别，配置版本必填，TokenMeasurement 绑定请求摘要与 Tokenizer 版本，重试保留原意图与总尝试上限 |
 
 所有对象采用独立字符串 schema_version="1.0"，未知版本与额外字段拒绝；标识为 UUID，时间归一 UTC。公共/内部 DTO 在同一 [模型模块](../../backend/app/modules/model_gateway/domain/contracts.py) 明确分开，未来 API 仍必须显式投影公开字段，不能直接序列化 StoredProvider/StoredModelConfig。没有存量 ID 改写或 DDL/数据迁移。
@@ -53,7 +53,11 @@ ModelResponse 固定 request_id/trace_id、模型 ID/配置、判别输出、Mod
 
 [调用规则](../../backend/app/modules/model_gateway/application/invocation.py) 复用 [Policy 当前身份校验](../../backend/app/modules/policy/application/authorization.py)，核对用户/身份、目的、环境、伪名与 Policy 版本/有效期。该共享校验本身不授予操作或资源权限，既有 kb.read/manage 行为保持；模型访问还要求从当前可信服务端策略加载 allowed_model_ids/allowed_operations。角色标签、Prompt、客户端、MQ 头和旧允许快照都不能自行构造这些事实。模型内容中知识/会话资源的 ACL 由对应业务用例重新校验，Model Gateway 的模型许可不能替代 KB 权限。
 
-prepare_model_call 检查当前模型/Provider、私有引用环境、准入、固定配置/能力，以及 TokenMeasurement 的请求 SHA-256 与 Tokenizer 版本。Embedding 每个输入有计量，其他操作为完整编码请求计量；输入上限、Chat 输入+输出上下文、批量与维度不满足即拒绝。真实 Tokenizer 负责包含角色/协议包装开销，不能由文本长度、客户端 Token 数或测试固定值冒充计量。
+prepare_model_call 检查当前模型/Provider、私有引用环境、准入、固定配置/能力、最大输出、批量与维度。生产事实解析保留 1 MiB 请求大小限制；请求摘要由服务端生成并在持久准入时复核。托管模型输入 Token 上限和实际上下文长度由供应商校验，不执行本地分词或估算；供应商超长错误安全映射，不自动截断或重试。
+
+2026-11-27 调整：ModelCallFacts 不再要求 TokenMeasurement；ModelConfig.tokenizer_version 改为可选元数据，创建允许省略/null，更新省略保留、显式 null 清除。已有非空值及历史快照不重写，前后端契约同步发布。独立 TokenMeasurement/本地分词工具仍校验制品和版本，默认网关不加载该工具，也不将其结果作为实际用量。Ingestion/chunking 的 Token 计算独立于网关准入。
+
+ModelUsage 以该次原始 HTTP 响应的 usage 为准，绕过 SDK 对用量字段的补零或估算；缺失字段保持 null，完全缺失为 UNAVAILABLE，报告值为 REPORTED，非法/矛盾值拒绝为响应错误。MVP 不生成 ESTIMATED 用量，但保留此枚举兼容其他契约。实际 RPM/并发由 PostgreSQL 准入日志执行，TPM 和 token 预留不生效；新日志 reserved_tokens 为 null，旧值仅作历史记录，不代表当前执行费用预算。
 
 PreparedModelCall 只返回内部执行意图与原摘要/版本、attempt/max_attempts、prepared_at、timeout_seconds；超时不超过 Provider 配置、请求 Deadline 或当前身份/授权有效期剩余时间。它不解析 Secret、不创建连接、不获取真实并发槽或发送请求；真实执行层拥有准入令牌、生命周期、请求/响应及必要持久计量。
 

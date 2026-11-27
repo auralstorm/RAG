@@ -32,7 +32,6 @@ from pydantic import SecretStr
 from tests.test_auth_postgres import auth as auth
 from tests.test_auth_postgres import postgres_settings as postgres_settings
 from tests.test_model_gateway_contracts import response
-from tests.test_model_tokenizers import install_tokenizer
 from tests.test_provider_registry_postgres import KEY, PROXY, ProviderFixture
 from tests.test_provider_registry_postgres import providers as providers
 from tests.test_rbac_postgres import PASSWORD
@@ -79,7 +78,6 @@ def model(providers: ProviderFixture, *, embedding: bool = False, **changes: obj
         "vendor_model_key": "synthetic-embedding" if embedding else "synthetic-chat",
         "display_name": "Runtime fixture",
         "capabilities": ["embedding"] if embedding else ["chat"],
-        "tokenizer_version": "tokenizer-v1",
         "max_input_tokens": 128,
         **(
             {"embedding_dimension": 3, "max_batch_size": 2}
@@ -112,7 +110,7 @@ def chat_request(item: dict[str, object]) -> ChatRequest:
 def gateway(providers: ProviderFixture, tmp_path: Path) -> ProductionModelGateway:
     settings = providers.rbac.auth.settings.model_copy(
         update={
-            "model_tokenizers_config_ref": install_tokenizer(tmp_path),
+            "model_tokenizers_config_ref": None,
             "model_provider_allowed_hosts": ["api.example.com"],
         }
     )
@@ -282,11 +280,10 @@ def test_admission_is_shared_between_independent_gateway_instances(providers: Pr
         assert sorted(future.result() for future in futures) == ["RATE_LIMITED", "SUCCEEDED"]
 
 
-@pytest.mark.parametrize("limits", [{"rpm_limit": 1}, {"tpm_limit": 30}])
 def test_rolling_rate_budget_survives_success_and_recovers_after_window(
-    providers: ProviderFixture, tmp_path: Path, limits: dict[str, int]
+    providers: ProviderFixture, tmp_path: Path
 ) -> None:
-    item = model(providers, rpm_limit=limits.get("rpm_limit"), tpm_limit=limits.get("tpm_limit"))
+    item = model(providers, rpm_limit=1)
     service = gateway(providers, tmp_path)
     service.executor = ControlledExecutor()
     asyncio.run(service.invoke(ADMIN, token(providers), chat_request(item)))
@@ -359,17 +356,17 @@ def test_provider_failure_and_expired_crash_lease_are_durably_unknown(
         assert row == ("UNKNOWN", "OUTCOME_UNKNOWN", True)
 
 
-def test_runtime_migration_preserves_registry_and_application_requires_profiles(
+def test_runtime_migration_preserves_registry_and_application_needs_no_profiles(
     providers: ProviderFixture, tmp_path: Path
 ) -> None:
-    item = model(providers)
+    item = model(providers, tokenizer_version="legacy-tokenizer")
     settings = providers.rbac.auth.settings
     run_migration(settings, "downgrade", "0007_model_registry")
     run_migration(settings, "upgrade")
     with Connection.connect(postgres_conninfo(settings)) as connection:
         assert connection.execute("SELECT id FROM models WHERE id=%s", (item["id"],)).fetchone() is not None
         assert connection.execute("SELECT count(*) FROM model_call_logs").fetchone() == (0,)
-    configured = settings.model_copy(update={"model_tokenizers_config_ref": install_tokenizer(tmp_path)})
+    configured = settings.model_copy(update={"model_tokenizers_config_ref": None})
     # Missing Provider secrets leave the call entry disabled while registry pages remain available.
     assert create_app(configured).state.model_gateway is None
     configured = configured.model_copy(update={"provider_secrets_config_ref": tmp_path / "provider-keys.json"})
@@ -425,3 +422,71 @@ def test_live_registry_disable_and_identity_revocation_withhold_output_but_retai
     with pytest.raises(ModelCallRefusedError) as caught:
         asyncio.run(service.invoke(ADMIN, token(providers), chat_request(item)))
     assert caught.value.code is ModelErrorCode.ACCESS_DENIED
+
+
+def test_hosted_calls_ignore_tpm_and_keep_unknown_usage_without_token_reservations(
+    providers: ProviderFixture, tmp_path: Path
+) -> None:
+    from app.modules.model_gateway.domain.contracts import ModelUsage, UsageSource
+
+    item = model(providers, tpm_limit=1)
+    assert item["tokenizer_version"] is None
+    service = gateway(providers, tmp_path)
+    service.journal.settings = service.journal.settings.model_copy(update={"model_default_tpm_limit": 1})
+
+    class NoUsageExecutor(ControlledExecutor):
+        async def invoke(
+            self, call: PreparedModelCall, *, credential: SecretStr, proxy_url: SecretStr | None = None
+        ) -> ModelResponse:
+            result = await super().invoke(call, credential=credential, proxy_url=proxy_url)
+            return result.model_copy(
+                update={
+                    "usage": ModelUsage(
+                        input_tokens=None,
+                        output_tokens=None,
+                        total_tokens=None,
+                        source=UsageSource.UNAVAILABLE,
+                    )
+                }
+            )
+
+    service.executor = NoUsageExecutor()
+    for _ in range(2):
+        result = asyncio.run(service.invoke(ADMIN, token(providers), chat_request(item)))
+        assert result.usage.source is UsageSource.UNAVAILABLE
+    with Connection.connect(postgres_conninfo(providers.rbac.auth.settings)) as connection:
+        rows = connection.execute("SELECT reserved_tokens,admission_limits,usage FROM model_call_logs").fetchall()
+        assert len(rows) == 2
+        assert all(row[0] is None and "tpm" not in row[1] for row in rows)
+        assert all(row[2]["total_tokens"] is None and row[2]["source"] == "UNAVAILABLE" for row in rows)
+
+
+def test_optional_tokenizer_metadata_keeps_immutable_history_and_refuses_lossy_downgrade(
+    providers: ProviderFixture, tmp_path: Path
+) -> None:
+    from sqlalchemy.exc import IntegrityError
+
+    item = model(providers, tokenizer_version="legacy-tokenizer")
+    path = f"/api/v1/admin/models/{item['id']}"
+    renamed = providers.write("PATCH", path, expected_config_version=item["config_version"], display_name="Renamed")
+    assert renamed.status_code == 200 and renamed.json()["tokenizer_version"] == "legacy-tokenizer"
+    cleared = providers.write(
+        "PATCH", path, expected_config_version=renamed.json()["config_version"], tokenizer_version=None
+    )
+    assert cleared.status_code == 200 and cleared.json()["tokenizer_version"] is None
+    settings = providers.rbac.auth.settings
+    with Connection.connect(postgres_conninfo(settings)) as connection:
+        versions = connection.execute(
+            "SELECT configuration->>'tokenizer_version' FROM model_config_versions WHERE model_id=%s ORDER BY created_at",
+            (item["id"],),
+        ).fetchall()
+        assert [row[0] for row in versions] == ["legacy-tokenizer", "legacy-tokenizer", None]
+    service = gateway(providers, tmp_path)
+    service.executor = ControlledExecutor()
+    asyncio.run(service.invoke(ADMIN, token(providers), chat_request(cleared.json())))
+    with pytest.raises(IntegrityError):
+        run_migration(settings, "downgrade", "0008_model_call_journal")
+    assert "0009_optional_model_tokenizer" in run_migration(settings, "current")
+    assert providers.admin.get(path).json()["tokenizer_version"] is None
+    with Connection.connect(postgres_conninfo(settings)) as connection:
+        assert connection.execute("SELECT count(*) FROM model_call_logs").fetchone() == (1,)

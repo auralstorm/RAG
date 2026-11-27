@@ -12,19 +12,14 @@ from app.modules.model_gateway.application.models import ModelRegistryService
 from app.modules.model_gateway.domain.contracts import ModelGateway, ModelRequest, ModelResponse
 from app.modules.model_gateway.infrastructure.litellm_adapter import LiteLLMAdapter
 from app.modules.model_gateway.infrastructure.postgres_runtime import PostgresModelCallJournal
-from app.modules.model_gateway.infrastructure.tokenizers import LocalModelTokenMeter
 
 
 class ProductionModelGateway:
     """Business callers choose a trusted scope; each invocation reloads authority from persistence."""
 
     def __init__(self, settings: Settings, models: ModelRegistryService, secrets: ProviderCallResolver) -> None:
-        path = settings.model_tokenizers_config_ref
-        if path is None:
-            raise ValueError("Model Gateway requires an installed tokenizer configuration")
         self.models = models
         self.secrets = secrets
-        self.meter = LocalModelTokenMeter(path)
         self.allowed_hosts = frozenset(settings.model_provider_allowed_hosts)
         self.executor: ModelCallExecutor = LiteLLMAdapter(allowed_hosts=self.allowed_hosts)
         self.journal = PostgresModelCallJournal(settings)
@@ -36,7 +31,6 @@ class ProductionModelGateway:
         source = ProductionModelCallFactsSource(
             self.models.transactions,
             self.models.enforcer,
-            self.meter,
             scope,
             allowed_hosts=self.allowed_hosts,
         )
@@ -51,6 +45,6 @@ def create_model_gateway(
     models: ModelRegistryService | None,
     secrets: ProviderCallResolver | None,
 ) -> ProductionModelGateway | None:
-    if models is None or secrets is None or settings.model_tokenizers_config_ref is None:
+    if models is None or secrets is None:
         return None
     return ProductionModelGateway(settings, models, secrets)

@@ -111,10 +111,6 @@
       "pattern": "\\S",
       "type": "string"
     },
-    "ContentHash": {
-      "pattern": "^[0-9a-f]{64}$",
-      "type": "string"
-    },
     "Environment": {
       "enum": [
         "development",
@@ -458,7 +454,15 @@
           "$ref": "#/$defs/RegistryStatus"
         },
         "tokenizer_version": {
-          "$ref": "#/$defs/ConfigurationVersion"
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ConfigurationVersion"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "tpm_limit": {
           "anyOf": [
@@ -501,7 +505,6 @@
         "display_name",
         "status",
         "capabilities",
-        "tokenizer_version",
         "max_input_tokens",
         "vendor_model_key"
       ],
@@ -636,40 +639,6 @@
       "title": "SubjectBinding",
       "type": "object"
     },
-    "TokenMeasurement": {
-      "additionalProperties": false,
-      "description": "Trusted tokenizer result bound to exactly one request, not client-declared token counts.",
-      "properties": {
-        "input_tokens": {
-          "items": {
-            "exclusiveMinimum": 0,
-            "type": "integer"
-          },
-          "minItems": 1,
-          "title": "Input Tokens",
-          "type": "array"
-        },
-        "request_sha256": {
-          "$ref": "#/$defs/ContentHash"
-        },
-        "schema_version": {
-          "const": "1.0",
-          "default": "1.0",
-          "title": "Schema Version",
-          "type": "string"
-        },
-        "tokenizer_version": {
-          "$ref": "#/$defs/ConfigurationVersion"
-        }
-      },
-      "required": [
-        "request_sha256",
-        "tokenizer_version",
-        "input_tokens"
-      ],
-      "title": "TokenMeasurement",
-      "type": "object"
-    },
     "User": {
       "additionalProperties": false,
       "description": "Canonical platform subject; status is current server state, not a token claim.",
@@ -768,9 +737,6 @@
       "title": "Max Attempts",
       "type": "integer"
     },
-    "measurement": {
-      "$ref": "#/$defs/TokenMeasurement"
-    },
     "model": {
       "$ref": "#/$defs/StoredModelConfig"
     },
@@ -790,7 +756,6 @@
     "model",
     "allowed_model_ids",
     "allowed_operations",
-    "measurement",
     "capabilities_verified",
     "endpoint_approved",
     "admission_allowed",

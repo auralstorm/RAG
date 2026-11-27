@@ -15,7 +15,6 @@ from psycopg import Connection
 from tests.test_auth_postgres import auth as auth
 from tests.test_auth_postgres import postgres_settings as postgres_settings
 from tests.test_model_runtime_postgres import ControlledExecutor, model, token
-from tests.test_model_tokenizers import install_tokenizer
 from tests.test_provider_registry_postgres import ProviderFixture
 from tests.test_provider_registry_postgres import providers as providers
 from tests.test_rbac_postgres import rbac as rbac
@@ -33,7 +32,7 @@ def test_poc_reads_without_mutation_and_requires_exact_durable_evidence(
     settings = providers.rbac.auth.settings.model_copy(
         update={
             "provider_secrets_config_ref": tmp_path / "provider-keys.json",
-            "model_tokenizers_config_ref": install_tokenizer(tmp_path),
+            "model_tokenizers_config_ref": None,
             "model_provider_allowed_hosts": ["api.example.com"],
         }
     )

@@ -90,7 +90,7 @@ make check
 
 对象存储 POC 使用 `make poc-storage`：在独立 RustFS 项目验证受限身份、Service Account/STS、生命周期回收与空新卷备份恢复，并保存 `.poc-results/storage/` 报告。测试结束清理 POC 卷；使用测试端口，不能与 `make infra-test` 同时运行。功能证据与剩余准入见 [POC-08 记录](docs/plan/V1.0-MVP/implementation/POC-08-storage.md)。
 
-模型调用使用 `make poc-models` 先做只读预检；配置满足后在交互终端执行 `make poc-models-call`，使用当前 Admin 会话通过生产 Facade 完成有界 Chat/Embedding smoke。报告保存在 `.poc-results/models/`，步骤、问题码及完整验收边界见 [POC-04 模型验证](docs/plan/V1.0-MVP/implementation/POC-04-models.md)。
+模型调用先运行 `make db-upgrade` 升级至 `0009_optional_model_tokenizer`，再使用 `make poc-models` 做只读预检；配置满足后在交互终端执行 `make poc-models-call`，使用当前 Admin 会话通过生产 Facade 完成有界 Chat/Embedding smoke。报告保存在 `.poc-results/models/`，托管调用不需要本地 Tokenizer；当前执行 RPM/并发限制，TPM 配置暂不生效，用量只记录供应商原始报告。步骤、问题码及完整验收边界见 [POC-04 模型验证](docs/plan/V1.0-MVP/implementation/POC-04-models.md)。
 
 需要针对变更检查时使用 `make lint`、`make format-check`、`make typecheck`、`make test` 或 `make build`。前端格式化使用 `pnpm format`，Python 格式化使用 `uv run --locked ruff format backend scripts`。
 
