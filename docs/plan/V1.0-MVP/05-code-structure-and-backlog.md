@@ -130,6 +130,7 @@ enterprise-agent-platform/
 │       ├── shared/               # 公共工具与不依赖应用的类型（会话状态类型等）
 │       ├── api-contracts/        # OpenAPI 生成的契约 DTO 类型（generated），纯类型
 │       ├── http/                 # 纯协议底座：createHttpClient / HttpError / 错误归一，不含认证与业务
+│       ├── event-client/         # SSE 连接生命周期与帧解析；不重放业务请求，类型解码由调用方注入
 │       ├── auth/                 # 认证/授权 API、会话 store 与类型；按 application 维度隔离两端会话
 │       ├── api-client/           # 过渡壳：Providers CRUD、Liveness 与 CSRF 辅助；类型经 http/api-contracts 重导出
 │       ├── api-codegen/          # 构建期 CLI：openapi-typescript 生成类型到 api-contracts
@@ -152,7 +153,7 @@ enterprise-agent-platform/
 
 Chat/Admin 应用分离与工具选择依据 [ADR-0014](../../adr/0014-monorepo-and-independent-frontend-apps.md)。前端 pnpm workspace 在根目录声明 `frontend/apps/*` 与 `frontend/packages/*`，使用统一 pnpm 锁文件；Python 依赖由 uv 与实际 pyproject.toml/uv.lock 管理，不通过 pnpm 安装。
 
-公共包间依赖保持无环：`shared`、`api-contracts` 为底层纯类型/工具；`http` 依赖 `api-contracts`；`auth` 依赖 `api-contracts`/`http`/`shared`；`api-client` 依赖 `api-contracts`/`http`；`ui` 独立，仅依赖组件库；`api-codegen` 为构建期工具，不进入运行时依赖。包间分层与框架隔离由 ESLint 规则兜底，探针验证上层包间、React、路由、axios 等导入被实际拦截。
+公共包间依赖保持无环：`shared`、`api-contracts` 为底层纯类型/工具；`http` 依赖 `api-contracts`；`event-client` 依赖 `http` 的错误归一，但负责独立 SSE 生命周期和解析；`auth` 依赖 `api-contracts`/`http`/`shared`；`api-client` 依赖 `api-contracts`/`http`；`ui` 独立，仅依赖组件库；`api-codegen` 为构建期工具，不进入运行时依赖。包间分层与框架隔离由 ESLint 规则兜底，探针验证上层包间、React、路由、axios 等导入被实际拦截。
 
 前端业务模块和页面目录使用 camelCase，组件文件使用 PascalCase，普通逻辑文件使用 camelCase，基础目录使用小写单词。模块按需添加 API、store、domain、Hook 和组件，不预建空目录；模块通过 `index.ts` 导出公开接口。Admin 使用 `@admin/*`、Chat 使用 `@chat/*` 别名指向各自 `src/`，并在 Vite、TypeScript 和 Vitest 中保持一致。目录图中的未来模块只代表规划，不等同于当前版本的交付要求。
 

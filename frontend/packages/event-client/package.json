@@ -1,0 +1,16 @@
+{
+  "name": "@enterprise-rag/event-client",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@enterprise-rag/http": "workspace:*",
+    "eventsource-parser": "4.1.3"
+  }
+}

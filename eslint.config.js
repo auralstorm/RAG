@@ -134,7 +134,10 @@ export default defineConfig([
   },
   {
     // ARC-005: transport layer stays free of upper packages, React, router, UI and axios.
-    files: ['frontend/packages/http/**/*.{ts,tsx}'],
+    files: [
+      'frontend/packages/http/**/*.{ts,tsx}',
+      'frontend/packages/event-client/**/*.{ts,tsx}',
+    ],
     rules: {
       'no-restricted-imports': forbidImports([
         '@enterprise-rag/auth',
