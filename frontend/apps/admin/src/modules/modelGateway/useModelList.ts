@@ -40,7 +40,9 @@ export function useProviderOptions(): ProviderOptionsState {
     return () => controller.abort();
   }, []);
 
-  return { providers, accessDenied };
+  return accessDenied === undefined
+    ? { providers }
+    : { providers, accessDenied };
 }
 
 export interface ModelListState {
@@ -81,11 +83,12 @@ export function useModelList(
       })
       .catch((error: unknown) => {
         if (controller.signal.aborted) return;
+        const denied = deniedStatus(error);
         setSnapshot({
           queryKey,
           items: [],
           total: 0,
-          accessDenied: deniedStatus(error),
+          ...(denied === undefined ? {} : { accessDenied: denied }),
         });
       });
     return () => controller.abort();
@@ -97,6 +100,8 @@ export function useModelList(
     items: current?.items ?? [],
     total: current?.total ?? 0,
     loading: queryKey !== null && current === undefined,
-    accessDenied: current?.accessDenied,
+    ...(current?.accessDenied === undefined
+      ? {}
+      : { accessDenied: current.accessDenied }),
   };
 }

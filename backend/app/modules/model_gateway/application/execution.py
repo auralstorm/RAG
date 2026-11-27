@@ -15,7 +15,7 @@ from app.modules.model_gateway.domain.registry import (
     RegisteredProvider,
 )
 from app.modules.policy.application.enforcement import PolicyEnforcer
-from app.modules.policy.domain.contracts import AccessContext
+from app.modules.policy.domain.contracts import AccessContext, AccessPurpose
 
 
 @dataclass(frozen=True)
@@ -47,10 +47,56 @@ class ProviderCallResolver:
         provider_id: UUID,
         expected_config_version: str,
     ) -> ResolvedProviderCall:
+        return await self.resolve(
+            token,
+            provider_id,
+            expected_config_version,
+            purpose=AccessPurpose.ADMIN,
+            require_model_manage=True,
+        )
+
+    async def resolve_model_call(
+        self,
+        token: str,
+        provider_id: UUID,
+        expected_config_version: str,
+        context: AccessContext,
+    ) -> ResolvedProviderCall:
+        """Resolve secrets for a call under its already selected Admin or Chat purpose."""
+        purpose = context.purpose
+        if purpose not in (AccessPurpose.ADMIN, AccessPurpose.CHAT):
+            raise ProviderUnavailable()
+        return await self.resolve(
+            token,
+            provider_id,
+            expected_config_version,
+            purpose=purpose,
+            require_model_manage=purpose is AccessPurpose.ADMIN,
+            expected_context=context,
+        )
+
+    async def resolve(
+        self,
+        token: str,
+        provider_id: UUID,
+        expected_config_version: str,
+        *,
+        purpose: AccessPurpose,
+        require_model_manage: bool,
+        expected_context: AccessContext | None = None,
+    ) -> ResolvedProviderCall:
         async with self.transactions() as repository:
             policy_version = await repository.policy_version(write=False)
-            authority = await self.enforcer.load(repository, "admin", token, policy_version)
-            self.enforcer.require(authority, "model.manage")
+            authority = await self.enforcer.load(repository, purpose.value, token, policy_version)
+            if require_model_manage:
+                self.enforcer.require(authority, "model.manage")
+            if expected_context is not None and (
+                authority.context.subject_id != expected_context.subject_id
+                or authority.context.identity_id != expected_context.identity_id
+                or authority.context.environment != expected_context.environment
+                or authority.context.purpose != expected_context.purpose
+            ):
+                raise ProviderUnavailable()
             provider = await repository.provider(provider_id)
             if (
                 provider is None
@@ -78,7 +124,8 @@ class ProviderCallResolver:
                 if encrypted_proxy is None:
                     raise ProviderUnavailable()
                 proxy_url = self.cipher.decrypt(proxy_reference, encrypted_proxy)
-            self.enforcer.require(authority, "model.manage")
+            if require_model_manage:
+                self.enforcer.require(authority, "model.manage")
             return ResolvedProviderCall(
                 provider=provider,
                 context=authority.context,

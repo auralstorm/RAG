@@ -74,8 +74,7 @@ class PostgresProviderRepository(PostgresRbacRepository):
 
     async def provider_secret(self, reference: SecretReference) -> EncryptedSecretValue | None:
         cursor = await self.connection.execute(
-            "SELECT key_version,ciphertext FROM provider_secrets "
-            "WHERE secret_id=%s AND version=%s AND environment=%s",
+            "SELECT key_version,ciphertext FROM provider_secrets WHERE secret_id=%s AND version=%s AND environment=%s",
             (reference.secret_id, reference.version, reference.environment),
         )
         row = await cursor.fetchone()

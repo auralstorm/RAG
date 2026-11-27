@@ -39,6 +39,8 @@ def test_internal_identity_and_policy_schemas_are_not_exported_to_frontend() -> 
         "/api/v1/admin/audit-logs",
         "/api/v1/admin/providers",
         "/api/v1/admin/providers/{provider_id}",
+        "/api/v1/admin/providers/{provider_id}/models",
+        "/api/v1/admin/models/{model_id}",
         "/api/v1/admin/roles/{role_id}",
         "/api/v1/admin/permissions",
         "/api/v1/admin/users/{user_id}/roles",

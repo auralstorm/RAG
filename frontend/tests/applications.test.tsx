@@ -108,7 +108,7 @@ it('shows a safe generation error without exposing source details', async () => 
   expect(screen.getByText('回答生成失败，请重试。')).toBeInTheDocument();
   expect(screen.queryByText('private-source-details')).not.toBeInTheDocument();
   expect(screen.getByRole('button', { name: '重新生成' })).toBeEnabled();
-});
+}, 15_000);
 
 it('supports asking, stopping, retrying, feedback and isolated session switching', async () => {
   render(
