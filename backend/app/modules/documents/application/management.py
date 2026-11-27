@@ -28,6 +28,7 @@ from app.modules.documents.domain.contracts import (
 from app.modules.documents.domain.repository import (
     DocumentBody,
     DocumentConflict,
+    DocumentNotFound,
     DocumentPage,
     DocumentRecord,
     DocumentRepository,
@@ -110,6 +111,17 @@ class DocumentService:
             self.enforcer.require(authority, "document.read")
             self.enforcer.require(authority, "kb.read", kb_id=kb_id)
             return await repository.document_page(kb_id=kb_id, page=page, page_size=page_size)
+
+    async def get_ingestion_job(self, token: str, kb_id: UUID, job_id: UUID) -> IngestionJob:
+        """Recheck current Admin and KB read permissions before exposing task state."""
+        async with self.transactions() as repository:
+            authority = await self._authority(repository, token)
+            self.enforcer.require(authority, "document.read")
+            self.enforcer.require(authority, "kb.read", kb_id=kb_id)
+            job = await repository.ingestion_job(kb_id=kb_id, job_id=job_id)
+            if job is None:
+                raise DocumentNotFound()
+            return job
 
     async def upload_document(
         self,

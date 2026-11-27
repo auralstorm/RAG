@@ -214,6 +214,22 @@ it('accepts current ingestion stages and statuses in the document list contract'
   ).rejects.toThrow('Invalid document list response');
 });
 
+it('loads a single ingestion status without exposing broker identifiers', async () => {
+  const fetcher = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(json(document.ingestion_job));
+  const client = createApiClient('https://api.example/backend/', fetcher);
+
+  await expect(
+    client.documents.getJob(kb.id, document.ingestion_job.id),
+  ).resolves.toEqual(document.ingestion_job);
+  expect(fetcher.mock.calls[0]?.[0]?.toString()).toContain(
+    `/backend/api/v1/admin/knowledge-bases/${kb.id}/ingestion-jobs/${document.ingestion_job.id}`,
+  );
+  expect(fetcher.mock.calls[0]?.[1]?.method).toBeUndefined();
+  expect(fetcher.mock.calls[0]?.[0]?.toString()).not.toContain('celery');
+});
+
 it('uploads original bytes with a Unicode-safe file name and fresh CSRF', async () => {
   const fetcher = vi
     .fn<typeof fetch>()

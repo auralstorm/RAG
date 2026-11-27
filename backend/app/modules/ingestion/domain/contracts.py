@@ -172,6 +172,18 @@ class IngestionJob(DocumentVersionRef):
         return self
 
 
+class IngestionJobClaim(VersionedContract):
+    """Fenced worker claim; its token is internal and never returned by HTTP APIs."""
+
+    id: UUID
+    generation: int = Field(ge=0, strict=True)
+    lease_token: UUID
+    stage: IngestionStage
+    job_type: IngestionJobType
+    pipeline_version: ConfigurationVersion
+    idempotency_key: ContentHash
+
+
 class IngestionEventType(StrEnum):
     STARTED = "STARTED"
     PROGRESS = "PROGRESS"

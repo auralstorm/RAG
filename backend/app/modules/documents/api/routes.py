@@ -14,10 +14,16 @@ from app.modules.documents.api.schemas import (
     DocumentUploadResponse,
 )
 from app.modules.documents.application.management import DocumentService, DocumentUploadRejected
-from app.modules.documents.domain.repository import DocumentConflict, DocumentRecord, DocumentUnavailable
+from app.modules.documents.domain.repository import (
+    DocumentConflict,
+    DocumentNotFound,
+    DocumentRecord,
+    DocumentUnavailable,
+)
 from app.modules.iam.api.security import guard_origin
 from app.modules.iam.domain.rbac import AuthorizationDenied
 from app.modules.iam.domain.sessions import Application, AuthenticationDenied, AuthenticationUnavailable
+from app.modules.ingestion.domain.contracts import IngestionJob
 
 ResultT = TypeVar("ResultT")
 
@@ -50,6 +56,8 @@ def create_document_router(service: DocumentService | None, origins: Mapping[App
             raise HTTPException(400) from None
         except DocumentConflict:
             raise HTTPException(409) from None
+        except DocumentNotFound:
+            raise HTTPException(404) from None
         except (AuthenticationUnavailable, DocumentUnavailable):
             raise HTTPException(503) from None
 
@@ -79,6 +87,22 @@ def create_document_router(service: DocumentService | None, origins: Mapping[App
             total=page.total,
             page=query.page,
             page_size=query.page_size,
+        )
+
+    @router.get(
+        "/knowledge-bases/{kb_id}/ingestion-jobs/{job_id}",
+        response_model=IngestionJob,
+        summary="Read an ingestion job status",
+    )
+    async def get_ingestion_job(
+        kb_id: UUID,
+        job_id: UUID,
+        request: Request,
+        response: Response,
+    ) -> IngestionJob:
+        return await invoke(
+            lambda: current_service().get_ingestion_job(access_token(request), kb_id, job_id),
+            response,
         )
 
     @router.post(

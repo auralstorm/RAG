@@ -48,6 +48,7 @@ def test_internal_identity_and_policy_schemas_are_not_exported_to_frontend() -> 
         "/api/v1/admin/knowledge-bases/embedding-models",
         "/api/v1/admin/knowledge-bases/{kb_id}",
         "/api/v1/admin/knowledge-bases/{kb_id}/documents",
+        "/api/v1/admin/knowledge-bases/{kb_id}/ingestion-jobs/{job_id}",
         "/api/v1/admin/kb-access/{kb_id}",
         "/api/v1/admin/kb-access/{kb_id}/{grant_id}",
         "/api/v1/chat/conversations",

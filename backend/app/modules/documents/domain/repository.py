@@ -48,6 +48,8 @@ class DocumentRepository(RbacRepository, Protocol):
 
     async def document_by_hash(self, *, kb_id: UUID, file_hash: str) -> DocumentRecord | None: ...
 
+    async def ingestion_job(self, *, kb_id: UUID, job_id: UUID) -> IngestionJob | None: ...
+
     async def create_upload(
         self,
         *,

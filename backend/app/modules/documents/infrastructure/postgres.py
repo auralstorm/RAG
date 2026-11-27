@@ -2,7 +2,7 @@
 
 from collections.abc import Mapping
 from typing import cast
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from app.adapters.rbac import PostgresRbacRepository
 from app.modules.documents.domain.contracts import Document, DocumentVersion
@@ -108,6 +108,16 @@ class PostgresDocumentRepository(PostgresRbacRepository):
             security_scan_status="NOT_CONFIGURED",
         )
 
+    async def ingestion_job(self, *, kb_id: UUID, job_id: UUID) -> IngestionJob | None:
+        """Return a task snapshot only through its owning knowledge-base scope."""
+        cursor = await self.connection.execute(
+            f"""SELECT {JOB_JSON} FROM ingestion_jobs j
+                WHERE j.id=%s AND j.kb_id=%s""",
+            (job_id, kb_id),
+        )
+        row = await cursor.fetchone()
+        return IngestionJob.model_validate(row[0]) if row is not None else None
+
     async def create_upload(
         self,
         *,
@@ -186,6 +196,17 @@ class PostgresDocumentRepository(PostgresRbacRepository):
                     ingestion_job.updated_at,
                     ingestion_job.started_at,
                     ingestion_job.finished_at,
+                ),
+            )
+            # The outbox row shares this transaction, so a committed upload can
+            # always be redispatched even if RabbitMQ is temporarily unavailable.
+            await self.connection.execute(
+                "INSERT INTO ingestion_dispatch_outbox(id,job_id,generation,queue_name,status) "
+                "VALUES(%s,%s,0,%s,'PENDING')",
+                (
+                    uuid4(),
+                    ingestion_job.id,
+                    "cleanup" if ingestion_job.job_type.value == "DELETE" else "ingestion",
                 ),
             )
         except UniqueViolation as error:

@@ -1,4 +1,4 @@
-.PHONY: install dev-backend dev-chat dev-admin lint format-check typecheck test build check contracts contracts-check infra-up infra-down infra-status infra-init infra-reset infra-test frontend-e2e db-upgrade db-current poc-search poc-storage poc-models poc-models-call
+.PHONY: install dev-backend dev-worker dev-worker-beat dev-chat dev-admin lint format-check typecheck test build check contracts contracts-check infra-up infra-down infra-status infra-init infra-reset infra-test frontend-e2e db-upgrade db-current poc-search poc-storage poc-models poc-models-call
 
 PROFILE ?= development
 
@@ -8,6 +8,12 @@ install:
 
 dev-backend:
 	uv run --locked uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload --no-proxy-headers --no-access-log --log-config backend/logging.json
+
+dev-worker:
+	uv run --locked celery -A app.workers.celery_app:celery_app worker --loglevel=INFO --queues=ingestion,evaluation,cleanup --concurrency=2
+
+dev-worker-beat:
+	uv run --locked celery -A app.workers.celery_app:celery_app beat --loglevel=INFO
 
 dev-chat:
 	pnpm dev:chat

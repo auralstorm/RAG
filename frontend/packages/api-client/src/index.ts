@@ -503,8 +503,8 @@ const ingestionStatuses: readonly IngestionJob['status'][] = [
 
 function isIngestionJob(
   value: unknown,
-  document: Record<string, unknown>,
-  version: Record<string, unknown>,
+  document?: Record<string, unknown>,
+  version?: Record<string, unknown>,
 ): value is IngestionJob {
   // The job advances after upload, so validate the full contract instead of pinning
   // the list response to the initial QUEUED/PARSING state.
@@ -545,10 +545,19 @@ function isIngestionJob(
   if (
     value.schema_version !== '1.0' ||
     typeof value.document_version_id !== 'string' ||
-    value.document_version_id !== version.document_version_id ||
-    value.document_id !== document.id ||
-    value.kb_id !== document.kb_id ||
-    value.document_version !== version.document_version ||
+    !uuidPattern.test(value.document_version_id) ||
+    typeof value.document_id !== 'string' ||
+    !uuidPattern.test(value.document_id) ||
+    typeof value.kb_id !== 'string' ||
+    !uuidPattern.test(value.kb_id) ||
+    typeof value.document_version !== 'number' ||
+    !Number.isSafeInteger(value.document_version) ||
+    (document !== undefined && value.document_id !== document.id) ||
+    (document !== undefined && value.kb_id !== document.kb_id) ||
+    (version !== undefined &&
+      value.document_version_id !== version.document_version_id) ||
+    (version !== undefined &&
+      value.document_version !== version.document_version) ||
     typeof value.id !== 'string' ||
     !uuidPattern.test(value.id) ||
     !['INGEST', 'REPROCESS', 'REINDEX', 'DELETE'].includes(
@@ -1212,6 +1221,27 @@ export function createApiClient(
         signal?: AbortSignal,
       ): Promise<DocumentUploadResponse> {
         return uploadDocumentRequest(kbId, file, signal);
+      },
+      async getJob(
+        kbId: string,
+        jobId: string,
+        signal?: AbortSignal,
+      ): Promise<IngestionJob> {
+        if (!uuidPattern.test(kbId) || !uuidPattern.test(jobId))
+          throw new Error('Invalid ingestion job reference');
+        const payload: unknown = await (
+          await privateRequest(
+            `admin/knowledge-bases/${kbId}/ingestion-jobs/${jobId}`,
+            signal ? { signal } : {},
+          )
+        ).json();
+        if (
+          !isIngestionJob(payload) ||
+          payload.kb_id !== kbId ||
+          payload.id !== jobId
+        )
+          throw new Error('Invalid ingestion job response');
+        return payload;
       },
     },
     knowledgeAccess: {

@@ -46,7 +46,7 @@ class Settings(BaseSettings):
     telemetry_otlp_endpoint: AnyHttpUrl = AnyHttpUrl("http://127.0.0.1:14317")
     telemetry_sample_ratio: float = Field(default=1.0, ge=0, le=1)
     telemetry_interval_seconds: float = Field(default=30.0, ge=5, le=300)
-    telemetry_queues: list[str] = Field(default_factory=list, max_length=20)
+    telemetry_queues: list[str] = Field(default_factory=lambda: ["ingestion", "evaluation", "cleanup"], max_length=20)
     postgres_host: str = "127.0.0.1"
     postgres_port: int = Field(default=15432, ge=1, le=65535)
     postgres_user: str = "enterprise_rag"

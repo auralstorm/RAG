@@ -93,6 +93,13 @@ def test_upload_persists_hash_version_job_and_deduplicates(rbac: RbacFixture, fa
     listed = rbac.admin.get(f"{BASE}/{rbac.kb_a}/documents?page=1&page_size=20")
     assert listed.status_code == 200, listed.text
     assert listed.json()["total"] == 1
+    job_id = item["ingestion_job"]["id"]
+    job = rbac.admin.get(f"{BASE}/{rbac.kb_a}/ingestion-jobs/{job_id}")
+    assert job.status_code == 200 and job.json()["status"] == "QUEUED"
+    # Audit read-only has document.read and a KB read grant, so it may inspect job status.
+    audit_job = rbac.clients["AUDIT_READONLY"].get(f"{BASE}/{rbac.kb_a}/ingestion-jobs/{job_id}")
+    assert audit_job.status_code == 200 and audit_job.json()["id"] == job_id
+    assert rbac.admin.get(f"{BASE}/{rbac.kb_b}/ingestion-jobs/{job_id}").status_code == 404
 
     with Connection.connect(postgres_conninfo(rbac.auth.settings)) as connection:
         assert connection.execute("SELECT count(*) FROM documents").fetchone() == (1,)
