@@ -125,15 +125,11 @@ export function useModelManagement() {
         ? (values.embedding_dimension ?? null)
         : null,
       max_batch_size: hasBatch ? (values.max_batch_size ?? null) : null,
-      ...(values.rpm_limit
-        ? { rpm_limit: values.rpm_limit }
-        : { rpm_limit: null }),
-      ...(values.tpm_limit
-        ? { tpm_limit: values.tpm_limit }
-        : { tpm_limit: null }),
+      ...(values.rpm_limit ? { rpm_limit: values.rpm_limit } : {}),
+      ...(values.tpm_limit ? { tpm_limit: values.tpm_limit } : {}),
       ...(values.max_concurrency
         ? { max_concurrency: values.max_concurrency }
-        : { max_concurrency: null }),
+        : {}),
       status: values.status,
       is_default: values.is_default,
       weight: values.weight,
