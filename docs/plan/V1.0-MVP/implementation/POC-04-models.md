@@ -75,13 +75,19 @@ make poc-models-call
 
 ## 本地检查记录
 
-2026-11-27 读取开发注册表：当前默认 Chat 为 `qwen4-max`，Embedding 为 `qwen3.7-text-embedding-flash`，另有启用的 Reranker。此次已将开发库从 `0007_model_registry` 升级至 `0008_model_call_journal`；迁移后预检仍报告：
+2026-11-27 读取开发注册表：当前默认 Chat 为 `qwen4-max`，Embedding 为 `qwen3.7-text-embedding-flash`，另有启用的 Reranker。此次已将开发库从 `0007_model_registry` 升级至 `0008_model_call_journal`；迁移后的首次预检报告：
 
 - 未配置 Tokenizer profile；两个模型当前共享的 `qwen` 标签没有绑定到本机已安装、已核对的制品。
-- 当前 Provider 为 `custom`，与现有 `openai_compatible` 执行适配器不匹配。
-- 当前配置的服务主机不在精确出口 allowlist 中；实际调用协议和 API 路径尚未据此验证。
+- 首次预检时 Provider 为 `custom`，与现有 `openai_compatible` 执行适配器不匹配。
+- 首次预检时服务主机不在精确出口 allowlist 中；实际调用协议和 API 路径尚未据此确认。
 
-因此未触发供应商请求，未宣称模型可用或真实 Token 计量通过。现有 Key、Provider、模型和权限配置保留。修正配置之后需重新预检，不能沿用此次状态作为调用许可。
+首次预检未触发供应商请求，未宣称模型可用或真实 Token 计量通过。
+
+同日用户确认百炼专属接入点的 OpenAI 兼容地址后，使用已配置开发账号正常登录，经 `ProviderRegistryService.update_provider` 的权限、CSRF、Policy 版本与配置版本检查，将该 Provider 改为 `openai_compatible`，保存完整 `/compatible-mode/v1` 路径，并生成新配置版本和同事务成功审计。API Key 引用、代理和启用状态保留。仅在被 Git 忽略的本机 `.env` 中追加该专属精确主机，保留原有白名单；已运行的后端需重启才能加载该配置。
+
+兼容地址作为 `base_url` 原样传入调用适配器，保留 `/compatible-mode/v1`，不要再追加 `/v1` 或具体操作路径。地址来自用户确认，本次没有通过供应商响应验证模型或路径可用性。
+
+重新运行 `make poc-models`，报告 `309a45df-e2fd-4141-9c46-baaf10639b35` 仅剩 `TOKENIZER_CONFIG_MISSING`；适配器类型和精确主机检查已通过。该命令按预期以退出码 1 报告 `BLOCKED`，`calls` 为空，开发库 `model_call_logs` 仍为 0 行。另已回查配置版本与对应 `provider.change` 的 `SUCCEEDED` 审计一致。后续需安装与所选模型确切匹配的 Tokenizer 和 Chat 模板，再重新预检并执行真实调用；POC-04、P2-02 和 M2 保持开放。
 
 ## 证据和验收边界
 
