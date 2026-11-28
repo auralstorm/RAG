@@ -31,6 +31,7 @@ interface DepartmentRow {
   readonly leaders: readonly string[];
   readonly memberCount: number;
   readonly status: 'active' | 'disabled';
+  readonly children?: readonly DepartmentRow[];
 }
 
 const DEPARTMENT_COLUMNS: TableColumnsType<DepartmentRow> = [
@@ -140,6 +141,7 @@ export function DepartmentManagement() {
         rowKey="id"
         columns={DEPARTMENT_COLUMNS}
         dataSource={[]}
+        expandable={{ childrenColumnName: 'children', indentSize: 24 }}
         pagination={false}
         locale={{
           emptyText: (
