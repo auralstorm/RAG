@@ -1,5 +1,14 @@
 {
   "$defs": {
+    "UserGender": {
+      "enum": [
+        "male",
+        "female",
+        "undisclosed"
+      ],
+      "title": "UserGender",
+      "type": "string"
+    },
     "UserStatus": {
       "enum": [
         "ACTIVE",
@@ -29,6 +38,17 @@
       "pattern": "\\S",
       "title": "Display Name",
       "type": "string"
+    },
+    "gender": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/UserGender"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
     },
     "id": {
       "format": "uuid",

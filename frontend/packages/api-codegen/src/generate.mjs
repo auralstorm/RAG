@@ -117,7 +117,7 @@ for (const [filename, source] of sources) {
     { ...formatOptions, parser: 'typescript' },
   );
   const target = new URL(
-    `frontend/packages/api-client/src/generated/${filename}`,
+    `frontend/packages/api-contracts/src/generated/${filename}`,
     root,
   );
   if (check) {

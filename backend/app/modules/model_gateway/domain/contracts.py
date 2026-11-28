@@ -83,7 +83,7 @@ class ModelConfig(VersionedContract):
     display_name: str = Field(min_length=1, max_length=128, pattern=r"\S")
     status: RegistryStatus
     capabilities: frozenset[ModelCapability] = Field(min_length=1)
-    tokenizer_version: ConfigurationVersion
+    tokenizer_version: ConfigurationVersion | None = None
     max_input_tokens: int = Field(gt=0, strict=True)
     context_window: int | None = Field(default=None, gt=0, strict=True)
     max_output_tokens: int | None = Field(default=None, gt=0, strict=True)
@@ -331,7 +331,6 @@ class ModelCallFacts(VersionedContract):
     model: StoredModelConfig = Field(repr=False)
     allowed_model_ids: frozenset[UUID]
     allowed_operations: frozenset[ModelOperation]
-    measurement: TokenMeasurement
     capabilities_verified: bool = Field(strict=True)
     endpoint_approved: bool = Field(strict=True)
     admission_allowed: bool = Field(strict=True)

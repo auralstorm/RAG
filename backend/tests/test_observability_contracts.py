@@ -6,7 +6,14 @@ from pathlib import Path
 from uuid import UUID
 
 import pytest
-from app.modules.audit.domain.contracts import AuditAction, AuditEvent, AuditResult, AuditRisk, StoredAuditEvent
+from app.modules.audit.domain.contracts import (
+    AuditAction,
+    AuditEvent,
+    AuditResult,
+    AuditRisk,
+    AuditSnapshot,
+    StoredAuditEvent,
+)
 from app.modules.traces.domain.contracts import Trace, TraceError, TraceSpan, TraceStage, TraceStatus
 from pydantic import ValidationError
 
@@ -102,6 +109,22 @@ def test_denied_audit_event_cannot_claim_committed_changes() -> None:
     assert AuditEvent.model_validate(payload | {"after": None}).result is AuditResult.DENIED
 
 
+def test_acl_audit_summary_requires_both_explicit_principal_and_application() -> None:
+    grant = {
+        "id": str(UUID(int=1)),
+        "kb_id": str(UUID(int=2)),
+        "principal_type": "USER",
+        "principal_id": str(UUID(int=3)),
+        "permission": "READ",
+    }
+    with pytest.raises(ValidationError, match="application purpose"):
+        AuditSnapshot.model_validate({"resource_grant": grant})
+    with pytest.raises(ValidationError, match="application purpose"):
+        AuditSnapshot.model_validate({"resource_purpose": "chat"})
+    summary = AuditSnapshot.model_validate({"resource_grant": grant, "resource_purpose": "chat"})
+    assert summary.resource_grant is not None and summary.resource_grant.principal_id == UUID(int=3)
+
+
 @pytest.mark.parametrize("field", ["api_key", "source_id", "prompt", "password"])
 def test_diagnostics_and_audit_snapshots_reject_unlisted_fields(field: str) -> None:
     root = span(ROOT_ID, None, TraceStage.ANSWER)
@@ -120,7 +143,7 @@ def test_diagnostics_and_audit_snapshots_reject_unlisted_fields(field: str) -> N
 
 def test_frontend_schemas_exclude_private_link_and_reason_references() -> None:
     root = Path(__file__).resolve().parents[2]
-    frontend = (root / "frontend/packages/api-client/src/generated/observability.ts").read_text()
+    frontend = (root / "frontend/packages/api-contracts/src/generated/observability.ts").read_text()
     for name in ("Trace", "TraceSpan", "AuditEvent"):
         assert f"readonly {name}:" in frontend
     for name in ("TraceIdentityLink", "StoredAuditEvent", "protected_identity_ref", "protected_reason_ref"):

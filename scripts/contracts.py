@@ -20,6 +20,7 @@ from app.modules.conversations.domain.contracts import (
     StoredConversation,
     StoredMessage,
 )
+from app.modules.conversations.domain.streaming import ChatStreamEvent
 from app.modules.documents.domain.contracts import (
     Document,
     DocumentAccessPolicy,
@@ -246,6 +247,7 @@ SCHEMAS = (
     SchemaSource("Conversation", "chat/conversation.json", "chat", Conversation.model_json_schema),
     SchemaSource("Message", "chat/message.json", "chat", Message.model_json_schema),
     SchemaSource("Citation", "chat/citation.json", "chat", Citation.model_json_schema),
+    SchemaSource("ChatStreamEvent", "chat/stream-event.json", "chat", TypeAdapter(ChatStreamEvent).json_schema),
     SchemaSource("StoredConversation", "internal/stored-conversation.json", None, StoredConversation.model_json_schema),
     SchemaSource("StoredMessage", "internal/stored-message.json", None, StoredMessage.model_json_schema),
     SchemaSource("Trace", "observability/trace.json", "observability", Trace.model_json_schema),

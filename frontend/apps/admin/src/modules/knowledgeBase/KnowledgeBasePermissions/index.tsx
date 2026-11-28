@@ -1,0 +1,1 @@
+export { KnowledgeBasePermissions } from './KnowledgeBasePermissions';

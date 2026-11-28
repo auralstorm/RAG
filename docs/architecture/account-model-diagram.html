@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>企业账号体系模型 · 分层与授权关系</title>
+<style>
+  :root {
+    --bg: #f5f6f8;
+    --card: #ffffff;
+    --line: #e2e6ec;
+    --text: #1f2733;
+    --muted: #66707d;
+    --green: #176b4b;
+    --green-bg: #e8f6f0;
+    --orange: #8c4700;
+    --orange-bg: #fdf3e3;
+    --blue: #2563c9;
+    --blue-bg: #eaf1fc;
+    --chip: #eef1f5;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Noto Sans SC", "Microsoft YaHei", sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.55;
+    padding: 32px 20px 56px;
+  }
+  .wrap { max-width: 1080px; margin: 0 auto; }
+  h1 { font-size: 24px; margin-bottom: 6px; }
+  .subtitle { color: var(--muted); font-size: 14px; margin-bottom: 22px; }
+
+  .legend { display: flex; gap: 18px; flex-wrap: wrap; margin-bottom: 28px; font-size: 13px; }
+  .legend span { display: inline-flex; align-items: center; gap: 6px; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+  .dot.g { background: var(--green); }
+  .dot.o { background: var(--orange); }
+  .dot.b { background: var(--blue); }
+
+  section { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 22px 24px; margin-bottom: 24px; }
+  section h2 { font-size: 17px; margin-bottom: 4px; }
+  section .desc { color: var(--muted); font-size: 13px; margin-bottom: 18px; }
+
+  /* ===== 五层分层 ===== */
+  .layer { display: grid; grid-template-columns: 150px 1fr 150px; gap: 16px; align-items: start; padding: 16px 0; border-top: 1px dashed var(--line); }
+  .layer:first-of-type { border-top: none; }
+  .layer .l-name { font-weight: 600; font-size: 15px; }
+  .layer .l-name small { display: block; color: var(--muted); font-weight: 400; font-size: 12px; margin-top: 2px; }
+  .layer .l-body { font-size: 13.5px; }
+  .layer .l-body .row { margin-bottom: 6px; }
+  .layer .l-body .row b { color: var(--text); }
+  .layer .l-body .row span { color: var(--muted); }
+  .status { justify-self: end; font-size: 12px; padding: 4px 10px; border-radius: 999px; white-space: nowrap; }
+  .s-done { background: var(--green-bg); color: var(--green); }
+  .s-gap { background: var(--orange-bg); color: var(--orange); }
+  .s-future { background: var(--blue-bg); color: var(--blue); }
+
+  /* ===== ER 实体卡片 ===== */
+  .er-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; }
+  .entity { border: 1px solid var(--line); border-radius: 12px; padding: 14px; background: #fcfcfd; }
+  .entity h3 { font-size: 14px; margin-bottom: 4px; }
+  .entity .etag { font-size: 11px; color: var(--muted); margin-bottom: 8px; }
+  .entity ul { list-style: none; font-size: 12.5px; color: var(--muted); }
+  .entity ul li { padding: 2px 0; }
+  .entity ul li code { background: var(--chip); border-radius: 4px; padding: 0 5px; font-size: 11.5px; color: var(--text); }
+  .entity.gap { border-color: #f3d9b0; background: #fffdf8; }
+  .relations { margin-top: 18px; font-size: 13px; }
+  .relations .rel { padding: 6px 0; border-top: 1px dashed var(--line); }
+  .relations .rel:first-child { border-top: none; }
+  .relations code { background: var(--chip); border-radius: 4px; padding: 0 5px; font-size: 12px; }
+  .rel .card { color: var(--orange); font-size: 11.5px; margin-left: 6px; }
+
+  /* ===== 判定链路 ===== */
+  .flow { display: flex; flex-wrap: wrap; align-items: stretch; gap: 0; }
+  .step { flex: 1 1 150px; border: 1px solid var(--line); border-radius: 12px; padding: 14px; background: #fcfcfd; }
+  .step .n { font-size: 11px; color: var(--blue); font-weight: 600; margin-bottom: 6px; }
+  .step h3 { font-size: 13.5px; margin-bottom: 6px; }
+  .step p { font-size: 12.5px; color: var(--muted); }
+  .arrow { align-self: center; padding: 0 8px; color: var(--muted); font-size: 18px; }
+
+  .note { font-size: 12.5px; color: var(--muted); margin-top: 14px; padding: 12px 14px; background: #f8f9fb; border-radius: 10px; }
+  @media (max-width: 760px) {
+    .layer { grid-template-columns: 1fr; }
+    .status { justify-self: start; }
+    .arrow { transform: rotate(90deg); }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>企业账号体系模型 · 分层与授权关系</h1>
+  <div class="subtitle">EnterpriseRag 现状基线对照业界五层模型；绿色为 V1.0 已落地，橙色为缺口待建，蓝色为外部对接 / 后续版本。</div>
+
+  <div class="legend">
+    <span><i class="dot g"></i>已落地</span>
+    <span><i class="dot o"></i>缺口 / 待建</span>
+    <span><i class="dot b"></i>外部对接 / 后续版本</span>
+  </div>
+
+  <!-- ===== 一、五层模型 ===== -->
+  <section>
+    <h2>一、通用五层账号模型</h2>
+    <p class="desc">身份目录管人 → 许可管进门 → 角色管操作 → ACL 管资源 → 检索层再兜一道权限；组是贯穿中间的规模化主体。</p>
+
+    <div class="layer">
+      <div class="l-name">① 身份目录<small>Identity Directory</small></div>
+      <div class="l-body">
+        <div class="row"><b>职责：</b>用户、部门、团队、组及成员归属；入转调离生命周期。</div>
+        <div class="row"><span>主流：对接企业 IdP（Entra / AD / Google Workspace / 飞书 / 钉钉 / Okta），OIDC/SAML SSO，目录同步驱动成员关系。</span></div>
+      </div>
+      <div class="status s-done">本地身份已建</div>
+    </div>
+
+    <div class="layer">
+      <div class="l-name">② 认证与会话<small>Auth & Session</small></div>
+      <div class="l-body">
+        <div class="row"><b>职责：</b>登录态、访问/刷新令牌、按端（Chat / Admin）隔离会话与 audience。</div>
+        <div class="row"><span>主流：入口许可（entitlement）与后台角色分离；先决定能不能进某个端，再谈操作权限。</span></div>
+      </div>
+      <div class="status s-done">会话 + 入口表已建</div>
+    </div>
+
+    <div class="layer">
+      <div class="l-name">③ 成员与角色<small>RBAC</small></div>
+      <div class="l-body">
+        <div class="row"><b>职责：</b>岗位决定能干哪些操作（只读 / 编辑 / 管理员）。</div>
+        <div class="row"><span>主流：角色既可绑用户，也可绑组；成员进/出组自动继承或失去角色。</span></div>
+      </div>
+      <div class="status s-gap">角色仅绑用户</div>
+    </div>
+
+    <div class="layer">
+      <div class="l-name">④ 资源授权<small>Resource ACL</small></div>
+      <div class="l-body">
+        <div class="row"><b>职责：</b>决定能看 / 管哪些知识库、文档；principal 为用户 / 组 / 角色，READ / MANAGE / OWNER。</div>
+        <div class="row"><span>主流：空间 → 知识库 → 文档多级；私有 / 部门域内 / 子组 / 全员分档。</span></div>
+      </div>
+      <div class="status s-gap">组主体未落地</div>
+    </div>
+
+    <div class="layer">
+      <div class="l-name">⑤ 策略与检索过滤<small>Policy & Retrieval Filter</small></div>
+      <div class="l-body">
+        <div class="row"><b>职责：</b>敏感级、标签、DLP 叠加；检索前后按当前主体授权集合过滤，继承源系统权限。</div>
+        <div class="row"><span>主流：ACL 写入索引元数据，pre-filter 先圈定可见资源，post-filter 取回片段后再校验。</span></div>
+      </div>
+      <div class="status s-gap">检索衔接待验收</div>
+    </div>
+  </section>
+
+  <!-- ===== 二、实体关系 ===== -->
+  <section>
+    <h2>二、实体关系（现状 + 缺口）</h2>
+    <p class="desc">一个稳定 User 可关联多个 Identity；入口挂在 Identity 上，角色与资源 Grant 挂在 User / 主体上。</p>
+
+    <div class="er-grid">
+      <div class="entity">
+        <h3>User</h3>
+        <div class="etag">平台稳定主体</div>
+        <ul>
+          <li><code>users</code>：id, display_name, status</li>
+          <li>状态 ACTIVE / DISABLED / LOCKED / 待离职 / 已离职</li>
+        </ul>
+      </div>
+      <div class="entity">
+        <h3>Identity / 凭据</h3>
+        <div class="etag">身份与登录来源</div>
+        <ul>
+          <li><code>identities</code>：provider, issuer, subject, status</li>
+          <li><code>platform_password_credentials</code>：Argon2id 校验值</li>
+          <li><code>subject_bindings</code>：legacy 来源映射</li>
+        </ul>
+      </div>
+      <div class="entity">
+        <h3>Application 入口</h3>
+        <div class="etag">认证层许可</div>
+        <ul>
+          <li><code>identity_applications</code></li>
+          <li>application：<code>chat</code> / <code>admin</code></li>
+          <li>建号默认授 Chat，Admin 显式追加</li>
+        </ul>
+      </div>
+      <div class="entity">
+        <h3>Role / Permission</h3>
+        <div class="etag">后台操作能力</div>
+        <ul>
+          <li><code>user_roles</code>：User N—N Role</li>
+          <li><code>role_permissions</code>：Role N—N Permission</li>
+          <li>固定：SUPER_ADMIN / KB_ADMIN / AUDIT_READONLY</li>
+        </ul>
+      </div>
+      <div class="entity gap">
+        <h3>Group / 部门 <span class="rel card">缺口</span></h3>
+        <div class="etag">规模化授权主体</div>
+        <ul>
+          <li>部门 / 团队 / 用户组实体</li>
+          <li>成员关系表（含生效/失效、Owner）</li>
+          <li>角色可绑组；Grant 可指向组</li>
+        </ul>
+      </div>
+      <div class="entity">
+        <h3>ResourceGrant</h3>
+        <div class="etag">知识库资源 ACL</div>
+        <ul>
+          <li><code>kb_resource_grants</code></li>
+          <li>purpose：<code>admin</code> / <code>chat</code></li>
+          <li>principal_type：USER / ROLE / ADMIN_USER / EMPLOYEE</li>
+          <li>permission：READ / MANAGE（MANAGE 含 READ）</li>
+        </ul>
+      </div>
+      <div class="entity">
+        <h3>KnowledgeBase / Document</h3>
+        <div class="etag">受保护资源</div>
+        <ul>
+          <li><code>knowledge_bases</code>：name, status, embedding_model</li>
+          <li><code>documents</code>：版本 / 入库任务 / 状态</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="relations">
+      <div class="rel"><code>User 1 — N Identity</code>：一个主体可关联多个身份/凭据（本地密码、未来外部 SSO）。</div>
+      <div class="rel"><code>Identity 1 — N Application</code>：入口许可按身份挂载，与角色分层。</div>
+      <div class="rel"><code>User N — N Role</code>：经 <code>user_roles</code>；角色聚合操作权限码。</div>
+      <div class="rel"><code>User / Role / Group → ResourceGrant</code>：资源授权按主体显式授予；<span class="card">Group 主体待建</span></div>
+      <div class="rel"><code>ResourceGrant N — 1 KnowledgeBase</code>；<code>KnowledgeBase 1 — N Document</code>。</div>
+      <div class="rel"><code>User N — N Group</code>：成员关系 <span class="card">缺口，待建</span>，部门全员可见 / 转岗回收均依赖此关系。</div>
+    </div>
+  </section>
+
+  <!-- ===== 三、判定链路 ===== -->
+  <section>
+    <h2>三、一次请求的授权判定链路</h2>
+    <p class="desc">认证与授权分层独立：入口不通过直接拒绝，不进入业务；业务每次请求重新加载当前身份、角色与 Grant。</p>
+    <div class="flow">
+      <div class="step">
+        <div class="n">步骤 1</div>
+        <h3>登录 / 带令牌请求</h3>
+        <p>指明目标端 chat 或 admin；携带身份凭据或访问令牌。</p>
+      </div>
+      <div class="arrow">→</div>
+      <div class="step">
+        <div class="n">步骤 2 · 认证层</div>
+        <h3>身份有效 + 入口校验</h3>
+        <p>主体 ACTIVE、身份 ACTIVE；目标端在该身份的 applications 内，否则 AuthenticationDenied。</p>
+      </div>
+      <div class="arrow">→</div>
+      <div class="step">
+        <div class="n">步骤 3 · 授权层</div>
+        <h3>加载角色与资源 Grant</h3>
+        <p>服务端从当前事实加载操作权限码与 KB Grant；客户端传入的 KB ID 不作为授权依据。</p>
+      </div>
+      <div class="arrow">→</div>
+      <div class="step">
+        <div class="n">步骤 4 · 业务 / 检索</div>
+        <h3>操作校验 + 范围过滤</h3>
+        <p>API 校验操作权限；Chat 检索按 chat-purpose Grant 圈定可见库与文档，返回授权内容。</p>
+      </div>
+    </div>
+    <div class="note">
+      边界：后台角色不自动等价于知识内容访问权；Admin 入口也推不出某个 KB 的 MANAGE。撤权后不从缓存恢复；所有授权/撤权/角色变更写审计。
+    </div>
+  </section>
+
+  <section>
+    <h2>四、已确认的目标设计（尚未落地）</h2>
+    <p class="desc">用户、部门职责、应用入口、Admin 操作权限和知识库读取范围是独立关系；同一用户可属于并负责多个部门。</p>
+    <div class="er-grid">
+      <div class="entity gap">
+        <h3>User ↔ Department</h3>
+        <div class="etag">多对多成员关系</div>
+        <ul>
+          <li>一个 User 可属于多个部门</li>
+          <li>同一人可负责 HR、财务等多个部门</li>
+          <li>部门可设多位负责人/副负责人</li>
+        </ul>
+      </div>
+      <div class="entity gap">
+        <h3>部门管理范围</h3>
+        <div class="etag">职责绑定具体部门</div>
+        <ul>
+          <li>负责人只管理其负责部门</li>
+          <li>部门负责人可管理部门员工与 KB</li>
+          <li>跨部门操作必须有独立授权</li>
+        </ul>
+      </div>
+      <div class="entity gap">
+        <h3>部门 KnowledgeBase</h3>
+        <div class="etag">管理与检索分离</div>
+        <ul>
+          <li>创建时归属一个部门</li>
+          <li>部门成员可按策略获 Chat READ</li>
+          <li>管理能力不从 READ 推导</li>
+        </ul>
+      </div>
+      <div class="entity gap">
+        <h3>全公司内部共享</h3>
+        <div class="etag">显式 Chat READ Grant</div>
+        <ul>
+          <li>制度、入职指南可授权全体有效员工</li>
+          <li>不是匿名或互联网公开</li>
+          <li>员工档案、薪酬不得因此默认可见</li>
+        </ul>
+      </div>
+    </div>
+    <div class="relations">
+      <div class="rel"><code>身份入口</code>决定能否登录 Chat/Admin；<code>Role / Permission</code>决定登录 Admin 后能执行哪些操作。</div>
+      <div class="rel"><code>A — HR — 负责人</code> 与 <code>A — 财务 — 负责人</code> 是两条独立职责关系；A 不因此获得其他部门管理权。</div>
+      <div class="rel"><code>菜单显隐</code>只反映权限快照，不构成后端授权。Chat 检索范围由服务端合并当前有效的用户、部门和全公司 READ 授权。</div>
+    </div>
+  </section>
+</div>
+</body>
+</html>

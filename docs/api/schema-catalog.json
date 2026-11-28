@@ -470,6 +470,12 @@
       "visibility": "public"
     },
     {
+      "frontend_group": "chat",
+      "name": "ChatStreamEvent",
+      "path": "schemas/chat/stream-event.json",
+      "visibility": "public"
+    },
+    {
       "frontend_group": null,
       "name": "StoredConversation",
       "path": "schemas/internal/stored-conversation.json",

@@ -1,0 +1,17 @@
+{
+  "name": "@enterprise-rag/auth",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@enterprise-rag/api-contracts": "workspace:*",
+    "@enterprise-rag/http": "workspace:*",
+    "@enterprise-rag/shared": "workspace:*"
+  }
+}

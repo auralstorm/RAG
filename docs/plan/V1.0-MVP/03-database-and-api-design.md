@@ -48,6 +48,10 @@ erDiagram
 
 **逻辑契约落实（2026-11-24）：** P0-04-02 以 User、ExternalIdentity 与 SubjectBinding 明确规范平台主体及既有管理员/员工来源映射，字段、状态、权限与 Schema 见 [身份与授权契约](../../api/iam-policy-contracts.md) 和 [统一契约 2.1](../../architecture/统一契约与跨版本演进规则.md#21-v10-平台主体与身份授权契约)。下列 admin_users/employees 仍保留为原逻辑设计；实际 users/identities、来源关联和 FK/唯一约束由 P1-03 在调查实际消费者后冻结，本轮没有物理表迁移。
 
+**物理迁移落实（2026-11-25）：** P1-03 确认实际代码和本地开发库没有存量来源档案表或业务外键，采用 users/identities/subject_bindings、user_roles 及权限/审计基础表；不新建平行的 admin_users/employees/admin_user_roles。规范主体及显式来源 ID 语义保持兼容，唯一/FK、软删除、角色保护与审计追加写入约束以 [0002 迁移](../../../backend/migrations/versions/0002_iam_audit.py) 为准。调查、精确身份索引及回退边界见 [P1-03 实施记录](implementation/P1-03.md)。以下清单继续作为原逻辑设计输入，不代表当前物理 DDL。
+
+**平台账号落实（2026-11-28）：** 正式平台密码凭据独立保存于 `platform_password_credentials`，通过 identity FK 关联 `users/identities`；密码仅存 Argon2id 校验值，用户名不区分大小写唯一。`identity_applications` 独立控制 Chat/Admin 入口，`user_roles` 控制后台操作权限；建号默认授予 Chat，Admin 入口显式授权。迁移 `0015_user_department_directory` 新增可空性别、`departments` 与 `department_memberships`，用户可多部门、部门可多负责人/副负责人。实际 DDL 以 [0005 迁移](../../../backend/migrations/versions/0005_platform_password_accounts.py) 和 [0015 迁移](../../../backend/migrations/versions/0015_user_department_directory.py) 为准；P5-04 Admin 目录 API 已接入。部门级资源 ACL 和负责人范围授权不在本次实现内。
+
 #### `admin_users`
 - `id UUID PK`
 - `username VARCHAR(128) UNIQUE`
@@ -80,7 +84,7 @@ erDiagram
 
 #### `employees`
 - `id UUID PK`
-- `source_id VARCHAR(256)`：OAuth 来源的稳定主体 ID，敏感字段限制访问
+- `source_id VARCHAR(256)`：身份来源的稳定主体 ID，敏感字段限制访问；平台账号或后续外部身份均经显式映射
 - `display_name VARCHAR(128)`
 - `login_provider VARCHAR(32)`
 - `status VARCHAR(24)`：ACTIVE / PENDING_DEPARTURE / DEPARTED / DISABLED
@@ -116,6 +120,8 @@ sourceId 与内部 UUID 映射应受限访问。普通 Trace 不展示姓名和 
 - Unique(`kb_id`, `principal_type`, `principal_id`, `permission`)
 
 知识库管理员只读被分配 KB 的内容；超级管理员可管理。员工 Chat 的 KB 可见范围由企业业务策略确定，必须有服务端授权规则。
+
+**物理实现核对（2026-11-27）：** 迁移 `0011_knowledge_bases` 新建 `knowledge_bases`，将 Embedding 模型 ID、固定配置版本与维度分别落列，并为 `kb_resource_grants.kb_id` 增加受控外键；发现孤立 Grant 时迁移会失败并要求先核对，不自动丢弃授权。当前物理表未实现本节逻辑字段 `settings JSONB`，也未创建独立 `kb_permissions` 表；授权继续复用 P1-05 的 purpose-scoped Grant。Chunking/索引配置和聚合文档用量没有由本迁移或当前 Admin API 实现，不能据此在页面展示估算值。
 
 #### `documents`
 - `id UUID PK`
@@ -205,6 +211,10 @@ Chunk 内容可以按数据量和保留策略选择 PostgreSQL 保存或仅存�
 
 **契约落实（2026-11-24）：** P0-04-05 的 Provider/ModelConfig、私有 Secret/供应商引用、ModelRequest/Response/Usage 与调用规则见 [模型网关契约](../../api/model-gateway-contracts.md)。以下表字段仍为物理设计输入，密文列/Key 版本、路由标识和固定配置映射在 P2 调查实际存量后明确实施；本轮无表/列迁移，公开 DTO 不返回私有 Stored 模型。
 
+**P2-01 增量（2026-11-26）：** 真实迁移 `0006_provider_registry` 将当前 Provider、不可变配置版本、加密 Secret 和代理引用分表存储，并采用软删除；管理 API 的投影、并发校验和初始化见 [P2-01](implementation/P2-01.md)。以下旧字段列表保留设计输入，实际列与私有引用以迁移为准。
+
+**P2-02 增量（2026-11-27）：** `0007_model_registry` 新增带 Provider 外键、软删除、全局唯一活动默认标记及不可变配置版本的 `models` 存储；`0008_model_call_journal` 新增 `model_call_logs`，记录准入租约、固定配置、请求/Trace、伪名主体、状态、耗时及安全用量/成本。实际列与配置、当前权限/审计及运行验证流程见 [P2-02](implementation/P2-02.md)。调用日志不保存 Prompt、响应正文、向量、凭据或供应商路由；未知用量保持 null。下列旧字段清单仍为设计输入，不代表当前完整实现或真实供应商验收。
+
 #### `providers`
 - `id UUID PK`
 - `name VARCHAR(128)`
@@ -243,13 +253,11 @@ Chunk 内容可以按数据量和保留策略选择 PostgreSQL 保存或仅存�
 Trace、私有身份关联及 AuditEvent 的规范字段见 [Trace 与 AuditEvent 契约](../../api/trace-audit-contracts.md)。相关表的物理映射和保存规则按 P1/P5 验收。
 
 #### `conversations`
-- `id UUID PK`
-- `employee_id UUID FK`
-- `title VARCHAR(256)`
-- `status VARCHAR(24)`
-- `created_at, updated_at, deleted_at`
+- 当前物理表由迁移 `0010_conversations` 创建：`id UUID PK`、`owner_subject_id UUID FK users(id)`、`title VARCHAR(256)`、`created_at`、`updated_at`、`deleted_at`。
+- `owner_subject_id` 保存已认证主体对应的规范 `users.id`，不是来源身份 ID；所有列表、详情及删除查询在数据库条件中同时限定该 owner，删除采用软删除。
+- 消息与引用表仍按下方契约规划，尚未迁移；不能据此声称历史消息或引用已持久化。
 
-#### `chat_messages`
+#### `chat_messages`（规划中，尚未迁移）
 - `id UUID PK`
 - `conversation_id UUID FK`
 - `role VARCHAR(24)`：USER / ASSISTANT / SYSTEM
@@ -259,7 +267,7 @@ Trace、私有身份关联及 AuditEvent 的规范字段见 [Trace 与 AuditEven
 - `token_usage JSONB`
 - `created_at`
 
-#### `message_citations`
+#### `message_citations`（规划中，尚未迁移）
 - `id UUID PK`
 - `message_id UUID FK`
 - `document_id UUID`
@@ -305,6 +313,8 @@ Trace 技术数据与身份映射分离。匿名 Trace 查询不应 join 出员�
 
 审计日志不可由普通业务 API 删除。敏感快照需字段脱敏、访问受限。
 
+**实施落实（2026-11-25）：** 实际沿用 0002 的 audit_events，而非新增 audit_logs；[P1-06](implementation/P1-06.md) 提供统一追加 Writer 与 audit.read 保护的 `/api/v1/admin/audit-logs` 查询。当前角色/IP、动作前缀派生的 module、目标与请求关联及强类型摘要以实际 AuditEvent/AuditLogView 为准，protected_reason_ref 不进入公开投影。没有新 DDL 或历史回填，数据库版本保持 0004。
+
 #### `lifecycle_jobs`
 记录待离职标记、恢复、到期清理、清理结果和关联审计事件。会话正文清理、身份映射清理、匿名指标保留和合规审计保留必须分别定义规则。
 
@@ -331,7 +341,7 @@ Trace 技术数据与身份映射分离。匿名 Trace 查询不应 join 出员�
 
 - 前缀：`/api/v1`
 - JSON：UTF-8；时间 ISO 8601 UTC。
-- 认证：后台 JWT；员工 OAuth 登录后由平台签发短期 Access Token + Refresh Token。
+- 认证：平台账号密码或后续外部身份源验证成功后，由平台签发短期 Access Token + Refresh Token；凭据不进入平台 Token。
 - 分页：`page, page_size` 或 cursor；列表响应统一包含 `items, total, page, page_size`。
 - 错误格式：
 
@@ -346,6 +356,11 @@ Trace 技术数据与身份映射分离。匿名 Trace 查询不应 join 出员�
   }
 }
 ```
+
+- 401 按成因区分两类，前端据此选择提示与登录/刷新流程：
+  - **凭据不匹配**（`POST /auth/{application}/login` 用户名或密码错误）：`code="INVALID_CREDENTIALS"`，`message="账号或密码不正确，请检查后重试。"`，`retryable=false`；响应体与日志不得回显密码或原始凭据。
+  - **未认证/会话失效**（未携带身份、访问受保护端点，或 refresh 无有效会话）：401 兜底 `code="AUTHENTICATION_REQUIRED"`，`message="请先登录"`，由前端进入登录或刷新流程。
+  - 已认证但缺权限返回 403：`code="ACCESS_DENIED"`，不自动重试，也不凭缓存展示已撤权内容。
 
 - 幂等：上传、重建索引、删除、配置发布等写操作支持 `Idempotency-Key`。
 - 版本：不兼容变化升主版本；新增可选字段保持兼容。
@@ -372,7 +387,7 @@ Trace 技术数据与身份映射分离。匿名 Trace 查询不应 join 出员�
 | POST | `/employees/{id}/pending-departure` | 标记待离职 | SUPER_ADMIN |
 | POST | `/employees/{id}/restore` | 恢复正常 | SUPER_ADMIN |
 
-员工 OAuth 回调路径按所选供应商确定；平台统一映射为内部 Employee。
+当前平台账号经 `/api/v1/auth/{application}/login` 完成密码验证；后续若接入外部 OAuth/OIDC，再增加绑定一次性登录事务的回调路径。所有身份来源均映射至稳定平台用户，不自动按用户名/email 合并。
 
 ### 6.2 Provider / Model
 
@@ -393,8 +408,11 @@ Key 写入只接受创建/更新，不提供明文读取 API；列表只返回�
 |---|---|---|
 | GET/POST | `/admin/knowledge-bases` | KB 列表/创建 |
 | GET/PATCH/DELETE | `/admin/knowledge-bases/{kb_id}` | KB 详情/修改/删除 |
-| GET/PUT | `/admin/knowledge-bases/{kb_id}/permissions` | KB 权限管理 |
+| GET | `/admin/knowledge-bases/embedding-models` | 已启用 Embedding 模型选项 |
+| GET/PUT | `/admin/kb-access/{kb_id}` | 分页读取/设置 KB Grant |
+| DELETE | `/admin/kb-access/{kb_id}/{grant_id}` | 撤销单条 KB Grant |
 | POST | `/admin/knowledge-bases/{kb_id}/documents` | 上传文档 |
+| POST | `/admin/knowledge-bases/{kb_id}/documents/{document_id}/versions` | 上传文档新版本，要求匹配预期 current_version |
 | GET | `/admin/knowledge-bases/{kb_id}/documents` | 文档列表 |
 | GET | `/admin/documents/{document_id}` | 文档详情 |
 | POST | `/admin/documents/{document_id}/reprocess` | 重解析/重切片/重建 |
@@ -406,7 +424,9 @@ Key 写入只接受创建/更新，不提供明文读取 API；列表只返回�
 | POST | `/admin/index-versions/{id}/publish` | 发布/切换 alias |
 | POST | `/admin/index-versions/{id}/rollback` | 回滚 |
 
-上传采用 multipart 或预签名 URL；文件内容不经普通 JSON API 传输。所有接口执行后台角色和 KB 级权限检查。
+文件内容不经普通 JSON API 传输。当前上传 API 使用原始二进制请求体，后端流式暂存、计算 Hash，再由 S3 客户端写入 RustFS；浏览器预签名 multipart 仍待实现。所有接口执行后台角色和 KB 级权限检查。当前端点与未完成边界见 [P2-04 实施记录](implementation/P2-04.md)。
+
+P2-03 当前实际交付的 API 方法、授权条件与未覆盖能力见 [实施记录](implementation/P2-03.md)；索引生命周期端点仍属于后续实施范围。
 
 ### 6.4 Chat / RAG
 
@@ -477,6 +497,8 @@ MVP 可不开放这些接口；如提前实现，仅允许内部实验权限。
 | Chat | - | - | - | 本人会话 |
 
 需注意：角色矩阵是后台管理权限，不自动等价于员工对知识内容的访问权限。
+
+**实施落实（2026-11-25）：** [P1-05](implementation/P1-05.md) 通过 0004 迁移冻结 23 项操作与三个固定角色关系，审计员按本节可读角色/权限目录；自定义角色仅可委派只读操作。KB 内容使用目的隔离的显式 Grant，超级管理员也无隐式内容范围；不可委派的 acl.manage 负责显式授权/撤权。当前只实现授权范围 ID，KB 实体及资源 FK 随 P2-03 补齐，未提前实现知识库 CRUD。
 
 ## 8. 数据生命周期规则
 

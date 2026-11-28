@@ -1,6 +1,8 @@
 // @vitest-environment node
 import { createServer } from 'node:http';
-import { afterAll, beforeAll, beforeEach, expect, it } from 'vitest';
+
+import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest';
+
 import { createApiClient } from './index';
 
 let status = 200;
@@ -51,6 +53,23 @@ it('reports unsuccessful HTTP responses without leaking their payload', async ()
     message: 'HTTP request failed (503)',
   });
 });
+
+it('preserves a configured reverse proxy prefix', async () => {
+  const fetcher = vi
+    .fn<typeof fetch>()
+    .mockResolvedValue(new Response(JSON.stringify({ status: 'ok' })));
+  await createApiClient(`${baseUrl}/backend`, fetcher).getLiveness();
+  expect(fetcher.mock.calls[0]?.[0]?.toString()).toBe(
+    `${baseUrl}/backend/health/live`,
+  );
+});
+
+it.each(['javascript:alert(1)', 'https://user:password@example.com'])(
+  'rejects unsafe API URL %s',
+  (url) => {
+    expect(() => createApiClient(url)).toThrow('Invalid API base URL');
+  },
+);
 
 it('rejects an unexpected response instead of asserting its type', async () => {
   payload = { status: 'unavailable' };
@@ -122,5 +141,41 @@ it('handles non-JSON HTTP errors using safe headers and a status fallback', asyn
     requestId: '12345678-1234-4321-8123-123456789abc',
     traceId: undefined,
     retryable: false,
+  });
+});
+
+it('reports unsuccessful responses through the onError hook', async () => {
+  status = 503;
+  const onError = vi.fn();
+  await expect(
+    createApiClient(baseUrl, fetch, { onError }).getLiveness(),
+  ).rejects.toThrow();
+  expect(onError).toHaveBeenCalledTimes(1);
+  const [error, context] = onError.mock.calls[0] ?? [];
+  expect(error).toMatchObject({ status: 503 });
+  expect(context).toMatchObject({ method: 'GET', path: 'health/live' });
+});
+
+it('does not report caller cancellation through the onError hook', async () => {
+  const controller = new AbortController();
+  controller.abort();
+  const onError = vi.fn();
+  await expect(
+    createApiClient(baseUrl, fetch, { onError }).getLiveness(controller.signal),
+  ).rejects.toMatchObject({ name: 'AbortError' });
+  expect(onError).not.toHaveBeenCalled();
+});
+
+it('preserves the request error when the notification hook throws', async () => {
+  status = 503;
+  await expect(
+    createApiClient(baseUrl, fetch, {
+      onError: () => {
+        throw new Error('notification hook failure');
+      },
+    }).getLiveness(),
+  ).rejects.toMatchObject({
+    status: 503,
+    message: 'HTTP request failed (503)',
   });
 });

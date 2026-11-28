@@ -20,14 +20,9 @@ from app.modules.model_gateway.domain.contracts import (
     RerankOutput,
     model_request_hash,
 )
+from app.modules.model_gateway.domain.runtime import ModelCallRefusedError
 from app.modules.policy.application.authorization import validate_access_context
 from app.modules.policy.domain.contracts import AccessContext
-
-
-class ModelCallRefusedError(ValueError):
-    def __init__(self, code: ModelErrorCode) -> None:
-        self.code = code
-        super().__init__(code.value)
 
 
 def _reject_json_constant(value: str) -> None:
@@ -74,20 +69,12 @@ def _require_model_access(
 def prepare_model_call(
     request: ModelRequest, context: AccessContext | None, facts: ModelCallFacts, *, now: datetime
 ) -> PreparedModelCall:
-    """Require independently current allowlists, registry/credential facts, token evidence and admission."""
+    """Require independently current allowlists, registry/credential facts and admission."""
     context = _require_model_access(request, context, facts, now=now)
     provider, model = facts.provider, facts.model
     if not facts.admission_allowed:
         raise ModelCallRefusedError(ModelErrorCode.RATE_LIMITED)
-    measurement = facts.measurement
     digest = model_request_hash(request)
-    if measurement.request_sha256 != digest or measurement.tokenizer_version != model.tokenizer_version:
-        raise ModelCallRefusedError(ModelErrorCode.INVALID_REQUEST)
-    count = len(request.texts) if isinstance(request, EmbeddingRequest) else 1
-    if len(measurement.input_tokens) != count or any(
-        tokens > model.max_input_tokens for tokens in measurement.input_tokens
-    ):
-        raise ModelCallRefusedError(ModelErrorCode.INVALID_REQUEST)
     if isinstance(request, ChatRequest):
         if (
             request.stream
@@ -100,7 +87,6 @@ def prepare_model_call(
             model.max_output_tokens is None
             or model.context_window is None
             or request.max_output_tokens > model.max_output_tokens
-            or measurement.input_tokens[0] + request.max_output_tokens > model.context_window
         ):
             raise ModelCallRefusedError(ModelErrorCode.INVALID_REQUEST)
     elif isinstance(request, EmbeddingRequest):
@@ -228,8 +214,9 @@ def validate_model_result(
     current = _require_model_access(call.request, context, current_facts, now=now)
     if now < call.prepared_at:
         raise ModelCallRefusedError(ModelErrorCode.INVALID_RESPONSE)
-    if (current.subject_id, current.purpose, current.environment) != (
+    if (current.subject_id, current.identity_id, current.purpose, current.environment) != (
         call.context.subject_id,
+        call.context.identity_id,
         call.context.purpose,
         call.context.environment,
     ):
@@ -240,6 +227,31 @@ def validate_model_result(
     ):
         raise ModelCallRefusedError(ModelErrorCode.CONFIG_MISMATCH)
     return validate_model_response(call.request, response)
+
+
+def validate_model_delivery(
+    call: PreparedModelCall,
+    context: AccessContext | None,
+    current_facts: ModelCallFacts,
+    *,
+    now: datetime,
+) -> None:
+    """Recheck identity, model/provider state and configuration without taking another admission slot."""
+    current = _require_model_access(call.request, context, current_facts, now=now)
+    if now < call.prepared_at:
+        raise ModelCallRefusedError(ModelErrorCode.INVALID_RESPONSE)
+    if (current.subject_id, current.identity_id, current.purpose, current.environment) != (
+        call.context.subject_id,
+        call.context.identity_id,
+        call.context.purpose,
+        call.context.environment,
+    ):
+        raise ModelCallRefusedError(ModelErrorCode.ACCESS_DENIED)
+    if (
+        current_facts.provider.config_version != call.provider.config_version
+        or current_facts.model.vendor_model_key != call.model.vendor_model_key
+    ):
+        raise ModelCallRefusedError(ModelErrorCode.CONFIG_MISMATCH)
 
 
 def validate_model_stream(

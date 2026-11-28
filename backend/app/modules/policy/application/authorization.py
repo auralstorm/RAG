@@ -27,11 +27,15 @@ def actor_reference(subject_id: UUID, pseudonymization_key: bytes) -> str:
     return "actor_" + hmac.new(pseudonymization_key, subject_id.bytes, hashlib.sha256).hexdigest()
 
 
-def _principal_matches(grant: ResourceGrant, snapshot: AuthorizationSnapshot) -> bool:
+def _principal_matches(grant: ResourceGrant, snapshot: AuthorizationSnapshot, *, required: KnowledgePermission) -> bool:
     if grant.principal_type is ResourcePrincipalType.USER:
         return grant.principal_id == snapshot.user.id
     if grant.principal_type is ResourcePrincipalType.ROLE:
         return grant.principal_id in snapshot.role_ids
+    if grant.principal_type is ResourcePrincipalType.DEPARTMENT:
+        if required is KnowledgePermission.MANAGE:
+            return grant.principal_id in snapshot.department_lead_ids
+        return grant.principal_id in snapshot.department_ids
     if grant.principal_type is ResourcePrincipalType.GROUP:
         return grant.principal_id in snapshot.group_ids
     return any(
@@ -86,11 +90,17 @@ def _refusal(
     if request.permission_code not in snapshot.permission_codes:
         return DecisionReason.PERMISSION_DENIED
     if request.kb_id is not None:
+        if (
+            request.purpose is AccessPurpose.ADMIN
+            and snapshot.is_super_admin
+            and request.permission_code in ("kb.read", "kb.manage")
+        ):
+            return None
         required = KnowledgePermission.MANAGE if request.permission_code == "kb.manage" else KnowledgePermission.READ
         if not any(
             grant.kb_id == request.kb_id
             and (grant.permission is KnowledgePermission.MANAGE or grant.permission is required)
-            and _principal_matches(grant, snapshot)
+            and _principal_matches(grant, snapshot, required=required)
             for grant in snapshot.resource_grants
         ):
             return DecisionReason.RESOURCE_DENIED

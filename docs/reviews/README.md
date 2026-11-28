@@ -11,3 +11,4 @@
 | [2026-11-23 修订前原文摘录](2026-11-23-修订前原文摘录.md) | 编辑前的原文证据及来源 Hash |
 | [ADR-0008 原文](0008-tenancy-rollout.md) | 已被 ADR-0013 替代的部署决策，仅供追溯 |
 | [ADR-0010 原文](0010-tenant-context-and-staged-isolation.md) | 已撤回的设计草案，仅供追溯 |
+| [2026-11-26 Foundation 架构重构方案评审纪要](2026-11-26-Foundation架构重构方案评审纪要.md) | 对 Foundation Architecture Refactoring v1.0 的逐条核验、组件去留与执行顺序调整 |

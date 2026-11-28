@@ -576,7 +576,15 @@
           "$ref": "#/$defs/RegistryStatus"
         },
         "tokenizer_version": {
-          "$ref": "#/$defs/ConfigurationVersion"
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ConfigurationVersion"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "tpm_limit": {
           "anyOf": [
@@ -619,7 +627,6 @@
         "display_name",
         "status",
         "capabilities",
-        "tokenizer_version",
         "max_input_tokens",
         "vendor_model_key"
       ],

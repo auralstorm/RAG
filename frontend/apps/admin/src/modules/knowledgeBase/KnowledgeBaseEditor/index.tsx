@@ -1,0 +1,1 @@
+export { KnowledgeBaseEditor } from './KnowledgeBaseEditor';

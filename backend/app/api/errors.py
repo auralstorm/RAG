@@ -19,6 +19,15 @@ class HttpErrorDefinition:
     retryable: bool = False
 
 
+class PublicHTTPException(HTTPException):
+    """An HTTP failure whose code and message are explicitly safe for clients."""
+
+    def __init__(self, status_code: int, *, code: str, message: str) -> None:
+        super().__init__(status_code=status_code, detail=message)
+        self.public_code = code
+        self.public_message = message
+
+
 HTTP_ERRORS = {
     400: HttpErrorDefinition("API_BAD_REQUEST", "请求格式不正确"),
     401: HttpErrorDefinition("AUTHENTICATION_REQUIRED", "请先登录"),
@@ -43,13 +52,15 @@ def error_response(
     *,
     details: dict[str, JsonValue] | None = None,
     headers: dict[str, str] | None = None,
+    code: str | None = None,
+    message: str | None = None,
 ) -> JSONResponse:
     """Build a safe error; retryability does not authorize automatic replay of writes."""
     definition = HTTP_ERRORS.get(status_code, HttpErrorDefinition("HTTP_ERROR", "请求无法完成"))
     envelope = ApiErrorEnvelope(
         error=ApiError(
-            code=definition.code,
-            message=definition.message,
+            code=code or definition.code,
+            message=message or definition.message,
             request_id=context.request_id,
             retryable=definition.retryable,
             details=details or {},
@@ -78,6 +89,14 @@ async def http_exception_handler(request: Request, exception: Exception) -> JSON
         for key, value in (exception.headers or {}).items()
         if key.lower() in ("www-authenticate", "retry-after", "allow")
     }
+    if isinstance(exception, PublicHTTPException):
+        return error_response(
+            request_context(request),
+            exception.status_code,
+            headers=headers,
+            code=exception.public_code,
+            message=exception.public_message,
+        )
     return error_response(request_context(request), exception.status_code, headers=headers)
 
 

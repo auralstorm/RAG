@@ -1,0 +1,83 @@
+.editorForm {
+  padding-bottom: 8px;
+}
+
+.scopeNotice {
+  margin-bottom: 24px;
+}
+
+.sectionTitle {
+  margin-block: 0 16px;
+}
+
+.formGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 16px;
+}
+
+.fullWidth {
+  grid-column: 1 / -1;
+}
+
+.providerSummary {
+  margin-bottom: 20px;
+}
+
+.providerDetails {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.providerDetails > span:first-child {
+  overflow-wrap: anywhere;
+}
+
+.numberInput {
+  width: 100%;
+}
+
+.advanced {
+  margin-block: 8px 20px;
+}
+
+.drawerFooter {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.probeControl,
+.drawerActions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.probeControl > span {
+  font-size: 12px;
+}
+
+@media (max-width: 599px) {
+  .formGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .drawerFooter {
+    align-items: stretch;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .probeControl {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .drawerActions > button {
+    flex: 1;
+  }
+}
