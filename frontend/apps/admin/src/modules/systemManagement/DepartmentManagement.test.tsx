@@ -21,4 +21,7 @@ it('shows the department directory fields without implying data is connected', a
   expect(screen.getByLabelText('部门名称')).toBeEnabled();
   expect(screen.queryByLabelText('部门编码')).not.toBeInTheDocument();
   expect(screen.getByLabelText('部门负责人')).toBeDisabled();
+  expect(screen.getByTestId('department-create-fields')).toHaveStyle({
+    gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
+  });
 });

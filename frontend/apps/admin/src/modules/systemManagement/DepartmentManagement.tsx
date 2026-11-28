@@ -174,56 +174,69 @@ export function DepartmentManagement() {
           style={{ marginBottom: 24 }}
         />
         <Form layout="vertical" initialValues={{ status: true }}>
-          <Form.Item
-            label="部门名称"
-            name="name"
-            rules={[{ required: true, message: '请输入部门名称' }]}
+          <div
+            data-testid="department-create-fields"
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
+              columnGap: 16,
+            }}
           >
-            <Input maxLength={128} placeholder="例如：人力资源部" />
-          </Form.Item>
-          <Form.Item label="上级部门" name="parentId">
-            <Select
-              disabled
-              allowClear
-              placeholder="可选，接口接入后选择"
-              options={[]}
-            />
-          </Form.Item>
-          <Form.Item
-            label="部门负责人"
-            name="leaders"
-            extra="可指定多位负责人；同一用户也可以负责多个部门。"
-          >
-            <Select
-              mode="multiple"
-              disabled
-              placeholder="用户目录接口接入后选择"
-              options={[]}
-            />
-          </Form.Item>
-          <Form.Item
-            label="部门副负责人"
-            name="deputyLeaders"
-            extra="副负责人职责限定在当前部门。"
-          >
-            <Select
-              mode="multiple"
-              disabled
-              placeholder="用户目录接口接入后选择"
-              options={[]}
-            />
-          </Form.Item>
-          <Form.Item label="状态" name="status" valuePropName="checked">
-            <Switch checkedChildren="启用" unCheckedChildren="停用" />
-          </Form.Item>
-          <Form.Item label="备注" name="description">
-            <Input.TextArea
-              maxLength={500}
-              showCount
-              autoSize={{ minRows: 3, maxRows: 6 }}
-              placeholder="可填写部门职责说明"
-            />
-          </Form.Item>
+            <Form.Item
+              label="部门名称"
+              name="name"
+              rules={[{ required: true, message: '请输入部门名称' }]}
+            >
+              <Input maxLength={128} placeholder="例如：人力资源部" />
+            </Form.Item>
+            <Form.Item label="上级部门" name="parentId">
+              <Select
+                disabled
+                allowClear
+                placeholder="可选，接口接入后选择"
+                options={[]}
+              />
+            </Form.Item>
+            <Form.Item
+              label="部门负责人"
+              name="leaders"
+              extra="可指定多位负责人；同一用户也可以负责多个部门。"
+            >
+              <Select
+                mode="multiple"
+                disabled
+                placeholder="用户目录接口接入后选择"
+                options={[]}
+              />
+            </Form.Item>
+            <Form.Item
+              label="部门副负责人"
+              name="deputyLeaders"
+              extra="副负责人职责限定在当前部门。"
+            >
+              <Select
+                mode="multiple"
+                disabled
+                placeholder="用户目录接口接入后选择"
+                options={[]}
+              />
+            </Form.Item>
+            <Form.Item label="状态" name="status" valuePropName="checked">
+              <Switch checkedChildren="启用" unCheckedChildren="停用" />
+            </Form.Item>
+            <Form.Item
+              label="备注"
+              name="description"
+              style={{ gridColumn: '1 / -1' }}
+            >
+              <Input.TextArea
+                maxLength={500}
+                showCount
+                autoSize={{ minRows: 3, maxRows: 6 }}
+                placeholder="可填写部门职责说明"
+              />
+            </Form.Item>
+          </div>
         </Form>
       </Drawer>
     </PageContainer>
