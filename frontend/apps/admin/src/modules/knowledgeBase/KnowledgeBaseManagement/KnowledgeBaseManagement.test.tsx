@@ -33,8 +33,9 @@ const { businessClient } = vi.hoisted(() => ({
 
 vi.mock('@admin/api/businessClient', () => ({ businessClient }));
 
+import { KnowledgeBasePermissions } from '../KnowledgeBasePermissions';
+
 import { KnowledgeBaseManagement } from './KnowledgeBaseManagement';
-import { KnowledgeBasePermissions } from './KnowledgeBasePermissions';
 
 const kb: KnowledgeBaseAdminView = {
   schema_version: '1.0',

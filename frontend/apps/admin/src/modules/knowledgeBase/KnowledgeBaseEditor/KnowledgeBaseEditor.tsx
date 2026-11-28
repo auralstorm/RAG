@@ -14,7 +14,12 @@ import type {
   KnowledgeBaseAdminView,
 } from '@enterprise-rag/api-client';
 
-import type { KnowledgeBaseFormValues } from './useKnowledgeBaseManagement';
+import type { KnowledgeBaseFormValues } from '../knowledgeBaseForms';
+import { STATUS_OPTIONS } from '../knowledgeBaseMeta';
+import {
+  createKnowledgeBaseInitialValues,
+  valuesFromKnowledgeBase,
+} from '../knowledgeBasePayload';
 
 interface KnowledgeBaseEditorProps {
   readonly knowledgeBase?: KnowledgeBaseAdminView | undefined;
@@ -23,30 +28,6 @@ interface KnowledgeBaseEditorProps {
   readonly busy: boolean;
   readonly onSave: (values: KnowledgeBaseFormValues) => void;
   readonly onClose: () => void;
-}
-
-function valuesFromKnowledgeBase(
-  knowledgeBase: KnowledgeBaseAdminView,
-): KnowledgeBaseFormValues {
-  return {
-    name: knowledgeBase.name,
-    description: knowledgeBase.description,
-    status: knowledgeBase.status === 'DISABLED' ? 'DISABLED' : 'ACTIVE',
-    embedding_model_id: knowledgeBase.embedding.embedding_model_id,
-  };
-}
-
-function initialValues(
-  knowledgeBase: KnowledgeBaseAdminView | undefined,
-  models: readonly EmbeddingModelOption[],
-): KnowledgeBaseFormValues {
-  if (knowledgeBase) return valuesFromKnowledgeBase(knowledgeBase);
-  return {
-    name: '',
-    description: '',
-    status: 'ACTIVE',
-    embedding_model_id: models[0]?.id ?? '',
-  };
 }
 
 export function KnowledgeBaseEditor({
@@ -110,7 +91,11 @@ export function KnowledgeBaseEditor({
         preserve={false}
         disabled={busy}
         scrollToFirstError
-        initialValues={initialValues(knowledgeBase, models)}
+        initialValues={
+          knowledgeBase
+            ? valuesFromKnowledgeBase(knowledgeBase)
+            : createKnowledgeBaseInitialValues(models)
+        }
         onFinish={onSave}
       >
         <Alert
@@ -162,13 +147,7 @@ export function KnowledgeBaseEditor({
         </Form.Item>
         {knowledgeBase ? (
           <Form.Item label="启用状态" name="status">
-            <Select
-              aria-label="启用状态"
-              options={[
-                { value: 'ACTIVE', label: '启用' },
-                { value: 'DISABLED', label: '停用' },
-              ]}
-            />
+            <Select aria-label="启用状态" options={STATUS_OPTIONS} />
           </Form.Item>
         ) : (
           <Typography.Text type="secondary">

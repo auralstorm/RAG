@@ -22,6 +22,8 @@ import {
   type RoleView,
 } from '@enterprise-rag/api-client';
 
+import type { GrantFormValues } from '../knowledgeBaseForms';
+
 type DeniedStatus = 401 | 403;
 type Application = GrantView['application'];
 
@@ -41,11 +43,6 @@ type PermissionSnapshot =
       readonly status: 'error';
       readonly accessDenied?: DeniedStatus;
     };
-
-interface GrantFormValues {
-  readonly application: Application;
-  readonly roleId: string;
-}
 
 function deniedStatus(error: unknown): DeniedStatus | undefined {
   return error instanceof HttpError &&
@@ -371,10 +368,16 @@ export function KnowledgeBasePermissions({
               image={Empty.PRESENTED_IMAGE_SIMPLE}
               description={
                 loadState === 'error'
-                  ? '授权列表加载失败，请按错误通知检查后重试。'
+                  ? '授权列表加载失败。'
                   : '暂无知识库授权记录。'
               }
-            />
+            >
+              {loadState === 'error' ? (
+                <Button onClick={() => setRevision((value) => value + 1)}>
+                  重试
+                </Button>
+              ) : null}
+            </Empty>
           ),
         }}
       />

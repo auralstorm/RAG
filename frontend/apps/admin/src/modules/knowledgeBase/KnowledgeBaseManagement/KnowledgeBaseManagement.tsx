@@ -14,17 +14,15 @@ import { useNavigate } from 'react-router';
 
 import type { KnowledgeBaseAdminView } from '@enterprise-rag/api-client';
 
-import { KnowledgeBaseEditor } from './KnowledgeBaseEditor';
+import { KnowledgeBaseEditor } from '../KnowledgeBaseEditor';
 import {
+  STATUS_VALUE_ENUM,
   formatKnowledgeBaseStatus,
-  type KnowledgeBaseStatus,
-} from './knowledgeBaseMeta';
-import { useKnowledgeBaseManagement } from './useKnowledgeBaseManagement';
-
-interface KnowledgeBaseSearch {
-  readonly name?: string;
-  readonly status?: KnowledgeBaseStatus;
-}
+  isActiveStatus,
+  isEditableStatus,
+} from '../knowledgeBaseMeta';
+import type { KnowledgeBaseListQuery } from '../useKnowledgeBaseManagement';
+import { useKnowledgeBaseManagement } from '../useKnowledgeBaseManagement';
 
 /** Renders server-filtered KB records and the metadata management controls. */
 export function KnowledgeBaseManagement() {
@@ -88,12 +86,7 @@ export function KnowledgeBaseManagement() {
       dataIndex: 'status',
       width: 130,
       valueType: 'select',
-      valueEnum: {
-        ACTIVE: { text: '启用', status: 'Success' },
-        DISABLED: { text: '已停用', status: 'Default' },
-        DELETING: { text: '删除中', status: 'Warning' },
-        DELETED: { text: '已删除', status: 'Error' },
-      },
+      valueEnum: STATUS_VALUE_ENUM,
       render: (_, record) => {
         const status = formatKnowledgeBaseStatus(record.status);
         return <Tag color={status.color}>{status.label}</Tag>;
@@ -119,8 +112,7 @@ export function KnowledgeBaseManagement() {
       search: false,
       width: 250,
       render: (_: unknown, record: KnowledgeBaseAdminView) => {
-        const editable =
-          record.status === 'ACTIVE' || record.status === 'DISABLED';
+        const editable = isEditableStatus(record.status);
         return (
           <Space size={0} wrap>
             <Button
@@ -141,7 +133,7 @@ export function KnowledgeBaseManagement() {
                 </Button>
                 <Popconfirm
                   title={
-                    record.status === 'ACTIVE'
+                    isActiveStatus(record.status)
                       ? '停用此知识库？'
                       : '启用此知识库？'
                   }
@@ -152,7 +144,7 @@ export function KnowledgeBaseManagement() {
                   onConfirm={() => management.changeStatus(record)}
                 >
                   <Button type="link" disabled={busy}>
-                    {record.status === 'ACTIVE' ? '停用' : '启用'}
+                    {isActiveStatus(record.status) ? '停用' : '启用'}
                   </Button>
                 </Popconfirm>
                 <Popconfirm
@@ -208,7 +200,7 @@ export function KnowledgeBaseManagement() {
           style={{ marginBottom: 16 }}
         />
       ) : null}
-      <ProTable<KnowledgeBaseAdminView, KnowledgeBaseSearch>
+      <ProTable<KnowledgeBaseAdminView, KnowledgeBaseListQuery>
         rowKey="id"
         headerTitle="知识库列表"
         columns={columns}
@@ -270,10 +262,14 @@ export function KnowledgeBaseManagement() {
               image={Empty.PRESENTED_IMAGE_SIMPLE}
               description={
                 listStatus === 'error'
-                  ? '知识库列表加载失败，请按错误通知检查后重试。'
+                  ? '知识库列表加载失败。'
                   : '暂无知识库配置。'
               }
-            />
+            >
+              {listStatus === 'error' ? (
+                <Button onClick={() => management.refresh()}>重试</Button>
+              ) : null}
+            </Empty>
           ),
         }}
       />

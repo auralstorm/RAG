@@ -1,0 +1,1 @@
+export { KnowledgeBaseManagement } from './KnowledgeBaseManagement';

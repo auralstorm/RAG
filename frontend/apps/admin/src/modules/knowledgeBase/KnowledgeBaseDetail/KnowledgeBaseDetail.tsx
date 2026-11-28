@@ -20,9 +20,12 @@ import {
   type KnowledgeBaseAdminView,
 } from '@enterprise-rag/api-client';
 
-import { formatKnowledgeBaseStatus } from './knowledgeBaseMeta';
-import { KnowledgeBasePermissions } from './KnowledgeBasePermissions';
-import { KnowledgeDocuments } from './KnowledgeDocuments';
+import {
+  formatKnowledgeBaseStatus,
+  isEditableStatus,
+} from '../knowledgeBaseMeta';
+import { KnowledgeBasePermissions } from '../KnowledgeBasePermissions';
+import { KnowledgeDocuments } from '../KnowledgeDocuments';
 
 type DetailState =
   | {
@@ -222,10 +225,7 @@ export function KnowledgeBaseDetail({
             children: (
               <KnowledgeDocuments
                 knowledgeBaseId={knowledgeBase.id}
-                uploadsAllowed={
-                  knowledgeBase.status === 'ACTIVE' ||
-                  knowledgeBase.status === 'DISABLED'
-                }
+                uploadsAllowed={isEditableStatus(knowledgeBase.status)}
               />
             ),
           },

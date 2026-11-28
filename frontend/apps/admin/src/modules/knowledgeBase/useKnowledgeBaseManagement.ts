@@ -5,27 +5,29 @@ import { businessClient } from '@admin/api/businessClient';
 import { useSessionState } from '@admin/app/session';
 import {
   HttpError,
-  type CreateKnowledgeBase,
   type KnowledgeBaseAdminView,
   type KnowledgeBasePageResponse,
-  type UpdateKnowledgeBase,
 } from '@enterprise-rag/api-client';
 
+import type { KnowledgeBaseFormValues } from './knowledgeBaseForms';
+import type { KnowledgeBaseStatus } from './knowledgeBaseMeta';
+import {
+  isActiveStatus,
+  isEditableStatus,
+  toggleStatus,
+} from './knowledgeBaseMeta';
+import {
+  buildCreateKnowledgeBasePayload,
+  buildUpdateKnowledgeBasePayload,
+} from './knowledgeBasePayload';
+
 type DeniedStatus = 401 | 403;
-type KnowledgeBaseStatus = KnowledgeBaseAdminView['status'];
 
 export interface KnowledgeBaseListQuery {
   readonly page: number;
   readonly page_size: number;
   readonly name?: string;
   readonly status?: KnowledgeBaseStatus;
-}
-
-export interface KnowledgeBaseFormValues {
-  readonly name: string;
-  readonly description: string;
-  readonly status: 'ACTIVE' | 'DISABLED';
-  readonly embedding_model_id: string;
 }
 
 type ListSnapshot =
@@ -189,8 +191,7 @@ export function useKnowledgeBaseManagement() {
   }
 
   function openEdit(record: KnowledgeBaseAdminView) {
-    const isEditable =
-      record.status === 'ACTIVE' || record.status === 'DISABLED';
+    const isEditable = isEditableStatus(record.status);
     if (canManage && !accessDenied && isEditable && !pending.current)
       setEditor(record);
   }
@@ -201,7 +202,7 @@ export function useKnowledgeBaseManagement() {
 
   async function write(
     operation: (signal: AbortSignal) => Promise<unknown>,
-    onSuccess: () => void,
+    after?: () => void,
   ) {
     if (pending.current || !policyVersion || !canManage || accessDenied) return;
     pending.current = true;
@@ -211,14 +212,14 @@ export function useKnowledgeBaseManagement() {
     try {
       await operation(controller.signal);
       if (!active.current) return;
-      onSuccess();
+      setEditor(null);
+      after?.();
       refresh();
     } catch (error) {
       if (!active.current) return;
       const denied = deniedStatus(error);
       if (denied) {
         setDenied(denied);
-        setEditor(null);
       } else if (error instanceof HttpError && error.status === 409) {
         refresh();
       }
@@ -232,58 +233,47 @@ export function useKnowledgeBaseManagement() {
   function save(values: KnowledgeBaseFormValues) {
     if (!policyVersion || !canManage || !editor) return;
     if (editor === 'create') {
-      const payload: CreateKnowledgeBase = {
-        expected_policy_version: policyVersion,
-        confirm: true,
-        name: values.name.trim(),
-        description: values.description.trim(),
-        embedding_model_id: values.embedding_model_id,
-      };
       return write(
-        (signal) => businessClient.knowledgeBases.create(payload, signal),
+        (signal) =>
+          businessClient.knowledgeBases.create(
+            buildCreateKnowledgeBasePayload(values, policyVersion),
+            signal,
+          ),
         () => {
-          setEditor(null);
           setQuery((current) => ({ ...current, page: 1 }));
           message.success('知识库已创建');
         },
       );
     }
 
-    const payload: UpdateKnowledgeBase = {
-      expected_policy_version: policyVersion,
-      expected_updated_at: editor.updated_at,
-      confirm: true,
-      name: values.name.trim(),
-      description: values.description.trim(),
-      status: values.status,
-      ...(values.embedding_model_id === editor.embedding.embedding_model_id
-        ? {}
-        : { embedding_model_id: values.embedding_model_id }),
-    };
     return write(
       (signal) =>
-        businessClient.knowledgeBases.update(editor.id, payload, signal),
-      () => {
-        setEditor(null);
-        message.success('知识库配置已保存');
-      },
+        businessClient.knowledgeBases.update(
+          editor.id,
+          buildUpdateKnowledgeBasePayload(values, editor, policyVersion),
+          signal,
+        ),
+      () => message.success('知识库配置已保存'),
     );
   }
 
   function changeStatus(record: KnowledgeBaseAdminView) {
     if (!policyVersion || !canManage) return;
-    const payload: UpdateKnowledgeBase = {
-      expected_policy_version: policyVersion,
-      expected_updated_at: record.updated_at,
-      confirm: true,
-      status: record.status === 'ACTIVE' ? 'DISABLED' : 'ACTIVE',
-    };
     return write(
       (signal) =>
-        businessClient.knowledgeBases.update(record.id, payload, signal),
+        businessClient.knowledgeBases.update(
+          record.id,
+          {
+            expected_policy_version: policyVersion,
+            expected_updated_at: record.updated_at,
+            confirm: true,
+            status: toggleStatus(record.status),
+          },
+          signal,
+        ),
       () =>
         message.success(
-          `知识库已${record.status === 'ACTIVE' ? '停用' : '启用'}`,
+          `知识库已${isActiveStatus(record.status) ? '停用' : '启用'}`,
         ),
     );
   }
@@ -322,7 +312,7 @@ export function useKnowledgeBaseManagement() {
     query,
     setQuery,
     busy,
-    editor,
+    editor: canManage && !accessDenied ? editor : null,
     openCreate,
     openEdit,
     closeEditor,
