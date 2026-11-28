@@ -9,6 +9,7 @@ from typing import Literal
 
 from app.adapters.object_storage import open_s3_client
 from app.core.config import Settings, load_settings
+from botocore.exceptions import ClientError
 from dotenv import dotenv_values
 from pydantic import BaseModel, ConfigDict
 
@@ -163,8 +164,13 @@ def validate_storage_alignment(settings: Settings, service: StorageService) -> N
 
 def initialize_storage(settings: Settings) -> None:
     with open_s3_client(settings) as client:
-        if not client.bucket_exists(settings.object_storage_bucket):
-            client.make_bucket(settings.object_storage_bucket, location="us-east-1")
+        try:
+            client.head_bucket(Bucket=settings.object_storage_bucket)
+        except ClientError as error:
+            code = error.response.get("Error", {}).get("Code")
+            if code not in {"404", "NoSuchBucket"}:
+                raise
+            client.create_bucket(Bucket=settings.object_storage_bucket)
 
 
 def prepare_local_storage(profile: Profile) -> Settings:

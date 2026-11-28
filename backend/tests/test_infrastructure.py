@@ -2,7 +2,6 @@
 
 import asyncio
 from contextlib import ExitStack
-from io import BytesIO
 from uuid import uuid4
 
 import aio_pika
@@ -124,7 +123,10 @@ async def test_environment_persistence_outages_and_reset() -> None:
             )
             response.raise_for_status()
         await asyncio.to_thread(
-            store.put_object, settings.object_storage_bucket, object_name, BytesIO(marker.encode()), len(marker)
+            store.put_object,
+            Bucket=settings.object_storage_bucket,
+            Key=object_name,
+            Body=marker.encode(),
         )
 
         compose("test", "down")
@@ -146,12 +148,11 @@ async def test_environment_persistence_outages_and_reset() -> None:
             response = await http.get(f"{str(settings.elasticsearch_url).rstrip('/')}/{index_name}/_doc/probe")
             response.raise_for_status()
             assert response.json()["_source"]["value"] == marker
-        response = await asyncio.to_thread(store.get_object, settings.object_storage_bucket, object_name)
+        response = await asyncio.to_thread(store.get_object, Bucket=settings.object_storage_bucket, Key=object_name)
         try:
-            assert response.read().decode() == marker
+            assert response["Body"].read().decode() == marker
         finally:
-            response.close()
-            response.release_conn()
+            response["Body"].close()
 
         with TestClient(create_app(settings)) as api:
             for service in ("postgres", "redis", "rabbitmq", "elasticsearch", "rustfs", "phoenix"):

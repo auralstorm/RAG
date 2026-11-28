@@ -7,7 +7,7 @@ import secrets
 import subprocess
 import time
 from collections.abc import Generator
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from importlib.metadata import version
@@ -16,7 +16,6 @@ from pathlib import Path
 
 import pytest
 import urllib3
-from app.adapters.object_storage import open_s3_client
 from app.core.config import Settings
 from minio import Minio
 from minio.commonconfig import ENABLED, Filter
@@ -91,6 +90,26 @@ def admin(settings: Settings, pool: urllib3.PoolManager) -> MinioAdmin:
     )
 
 
+@contextmanager
+def open_poc_minio_client(settings: Settings) -> Generator[Minio]:
+    """Use MinIO's SDK only for the isolated POC's admin-adjacent S3 scenarios."""
+    pool = urllib3.PoolManager(
+        timeout=urllib3.Timeout(connect=settings.dependency_timeout, read=settings.dependency_timeout),
+        retries=False,
+    )
+    try:
+        yield Minio(
+            settings.object_storage_endpoint,
+            access_key=settings.object_storage_access_key.get_secret_value(),
+            secret_key=settings.object_storage_secret_key.get_secret_value(),
+            secure=False,
+            region="us-east-1",
+            http_client=pool,
+        )
+    finally:
+        pool.clear()
+
+
 @dataclass
 class StorageEnvironment:
     stack: StorageStack
@@ -122,8 +141,8 @@ def storage_environment(tmp_path_factory: pytest.TempPathFactory) -> Generator[S
     try:
         storage_stack.start()
         with ExitStack() as stack:
-            root = stack.enter_context(open_s3_client(settings))
-            scoped = stack.enter_context(open_s3_client(scoped_settings))
+            root = stack.enter_context(open_poc_minio_client(settings))
+            scoped = stack.enter_context(open_poc_minio_client(scoped_settings))
             administrator = admin(settings, pool)
             root.make_bucket(BUCKET)
             root.make_bucket("poc-outside-scope")
@@ -343,7 +362,7 @@ def test_service_account_policy_is_intersected_with_parent_and_cross_owner_updat
             }
         )
         try:
-            with open_s3_client(child_settings) as child:
+            with open_poc_minio_client(child_settings) as child:
                 assert read_object(child, "allowed/document.txt") == b"synthetic allowed document"
                 with pytest.raises(S3Error) as refused:
                     child.put_object(BUCKET, "allowed/no-write.txt", BytesIO(b"wrong"), 5)
@@ -635,7 +654,7 @@ def test_s3_backup_restores_objects_metadata_and_scoped_policy_to_a_fresh_volume
     environment.stack.compose("stop", "rustfs")
     try:
         environment.stack.start(restore=True)
-        with open_s3_client(environment.settings) as restored:
+        with open_poc_minio_client(environment.settings) as restored:
             assert restored.list_buckets() == [], "Restore must begin with an empty independent volume"
             restored.make_bucket(BUCKET)
             restored_records = RootModel[list[BackupObject]].model_validate_json(manifest.read_text()).root
@@ -671,7 +690,7 @@ def test_s3_backup_restores_objects_metadata_and_scoped_policy_to_a_fresh_volume
                 "poc-scoped-policy", policy_file=environment.directory / "scoped-policy.json"
             )
             environment.administrator.policy_set("poc-scoped-policy", user=USER)
-            with open_s3_client(environment.scoped_settings) as scoped:
+            with open_poc_minio_client(environment.scoped_settings) as scoped:
                 assert read_object(scoped, "allowed/document.txt") == b"synthetic allowed document"
                 with pytest.raises(S3Error) as denied:
                     read_object(scoped, "blocked/document.txt")

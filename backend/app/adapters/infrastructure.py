@@ -7,7 +7,7 @@ from typing import Literal
 import aio_pika
 import httpx2
 import redis.asyncio as redis
-from minio import Minio
+from mypy_boto3_s3.client import S3Client
 from pydantic import BaseModel
 
 from app.adapters.object_storage import open_s3_client
@@ -31,7 +31,7 @@ class InfrastructureMonitor:
         self.http: httpx2.AsyncClient | None = None
         self.redis: redis.Redis | None = None
         self.storage_context = ExitStack()
-        self.object_storage: Minio | None = None
+        self.object_storage: S3Client | None = None
 
     async def start(self) -> None:
         settings = self.settings
@@ -174,8 +174,7 @@ class InfrastructureMonitor:
     async def check_object_storage(self) -> None:
         if self.object_storage is None:
             raise RuntimeError("Object storage probe client has not started")
-        if not await asyncio.to_thread(self.object_storage.bucket_exists, self.settings.object_storage_bucket):
-            raise RuntimeError("Object storage initialization is incomplete")
+        await asyncio.to_thread(self.object_storage.head_bucket, Bucket=self.settings.object_storage_bucket)
 
     async def check_phoenix(self) -> None:
         if self.http is None:

@@ -5,10 +5,10 @@ requires-python = ">=3.12,<3.13"
 dependencies = [
     "alembic==1.18.4",
     "aio-pika==10.2.3",
+    "boto3==1.44.12",
     "celery==5.7.0",
     "fastapi==0.165.0",
     "httpx2==2.16.2",
-    "minio==7.2.20",
     "psycopg[binary]==3.3.9",
     "pydantic==2.14.4",
     "pydantic-settings==2.16.3",
@@ -40,5 +40,7 @@ packages = ["app"]
 
 [dependency-groups]
 dev = [
+    "boto3-stubs[s3]==1.44.12",
     "celery-types==0.26.0",
+    "minio==7.2.20",
 ]

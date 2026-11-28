@@ -50,7 +50,7 @@ Phoenix 使用 PostgreSQL 的独立 `phoenix` 数据库；Redis 开启 AOF，Rab
 
 所有公开镜像按 [images.env](compose/images.env) 的 SHA-256 摘要固定。RustFS `1.0.6` 使用官方 `rustfs/rustfs` 镜像，不再构建旧 MinIO 服务端。RustFS 数据和日志分别存于 `rustfs-data`、`rustfs-logs` 新卷；启动前由同一固定镜像的离线辅助容器将卷根目录属主设置为 `10001:10001`，服务以该非 root 身份运行。开发单节点单盘内存上限为 2 GiB，这不是生产容量或容错保证。
 
-S3 客户端统一位于 [object_storage Adapter](../backend/app/adapters/object_storage.py)，继续使用维护中的 `minio==7.2.20` Python SDK，连接池超时及资源释放在 Adapter 管理。该包是协议客户端；实际对象存储服务为 RustFS。其他探针使用 Psycopg、Redis、aio-pika 与 httpx2，版本见 `backend/pyproject.toml` 和 `uv.lock`。Redis PING 的未声明类型 kwargs 仅在具体调用行忽略，保留其余严格类型检查。
+S3 客户端统一位于 [object_storage Adapter](../backend/app/adapters/object_storage.py)，生产路径使用 Boto3 的公开 S3 API 连接 RustFS，连接超时及资源释放在 Adapter 管理。MinIO Python SDK 仅保留在隔离的 RustFS POC 测试中，用于供应商 Admin 能力验证；它不属于生产对象存储客户端。其他探针使用 Psycopg、Redis、aio-pika 与 httpx2，版本见 `backend/pyproject.toml` 和 `uv.lock`。Redis PING 的未声明类型 kwargs 仅在具体调用行忽略，保留其余严格类型检查。
 
 选型依据见 [ADR-0015](../docs/adr/0015-rustfs-object-storage.md)，实际替换验证见 [实施记录](../docs/plan/V1.0-MVP/implementation/rustfs-object-storage.md)。生产维护、安全、授权、生命周期与恢复准入仍按 [POC-08](../docs/plan/V1.0-MVP/04-poc-acceptance-and-adr.md#11-poc-08-对象存储维护安全与选型复核) 处理。
 

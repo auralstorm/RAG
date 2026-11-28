@@ -13,7 +13,7 @@
 - 开发和测试 profile 在 `.env.<profile>.pre-rustfs` 私有备份后追加 `OBJECT_STORAGE_*`，备份及改写文件均为 0600；其他密码、端口、注释保留，重复初始化不改写。
 - RustFS 使用独立 `rustfs-data` / `rustfs-logs` 命名卷、UID/GID 10001；启动辅助容器仅对新卷根设置属主。
 - 就绪 JSON 的 `minio` 项改为 `object_storage`；已核对消费者仅为本仓库测试和说明。
-- 复用 `minio==7.2.20` S3 客户端，实际服务端改为 RustFS；业务模型和资源 ACL 不变。
+- 生产 S3 客户端最初使用 `minio==7.2.20`；2026-11-28 已切换为 Boto3 公开 S3 API，MinIO SDK 仅保留在隔离的 POC 测试中。实际服务端仍为 RustFS；业务模型和资源 ACL 不变。
 
 ## 固定制品与环境
 
@@ -42,6 +42,13 @@ make infra-status
 | 持久化及故障 | PostgreSQL 行、Redis Key、RabbitMQ 持久消息、ES 文档、RustFS 对象在 down/up 后一致；逐项停止六服务，ready 返回 503/对应依赖 false、live 仍 200，恢复后 ready 返回 200；重置后重新初始化成功 |
 | 开发启动 | `make infra-up` 新 RustFS 卷和两端健康检查通过，bucket 幂等初始化完成；原五服务容器 ID 保留 |
 | MinIO 源卷回退 | 按仓库 rollback Compose 启动保留的原卷，读取空桶成功；停止 MinIO 后恢复 RustFS，未交叉挂载或删除卷 |
+
+### Boto3 生产适配器复核（2026-11-28）
+
+- `uv run --locked pytest backend/tests/test_object_storage.py -q`：1 项通过，验证 Adapter 调用 Boto3 公开 multipart API。
+- 独立启动隔离 RustFS 并运行 `tests.storage_protocol.verify_storage_protocol`：通过预签名分片 PUT、multipart 完成、SHA-256/元数据校验、预签名读写及未授权请求拒绝；随后删除隔离测试卷。
+- Ruff 格式、Ruff lint 和 Pyright 全量检查通过。
+- 同日完整 `backend/tests/test_infrastructure.py` 未通过：失败发生在前置 `verify_observability` 的 Trace 查询断言，测试在对象存储协议步骤前退出；因此该次失败不构成 Boto3/RustFS 验收失败，也不能替代单独的存储协议结果。基础设施整体验收仍需另行复跑。
 
 回退演练期间的一次就绪检查与停机发生重叠，返回 503；之后复查发现开发 RabbitMQ/Phoenix 的宿主机端口空响应，容器内端口/health 正常。定向重启这两个既有容器以恢复端口路径，保留 ID、卷及凭据；该现象的完整 Docker 根因尚未证明。恢复后的实际 FastAPI TestClient 复查：`/health/live` 与 `/health/ready` 均为 200，六项依赖全部 true；就绪响应未包含配置凭据，RustFS 启动日志未包含 Secret Key。保留该异常记录，不将其归因于 RustFS 镜像或修改探针以绕过失败。
 

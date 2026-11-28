@@ -12,6 +12,8 @@ INFRASTRUCTURE_PACKAGES = frozenset(
     {
         "aio_pika",
         "alembic",
+        "boto3",
+        "botocore",
         "celery",
         "docling",
         "elasticsearch",
@@ -21,6 +23,7 @@ INFRASTRUCTURE_PACKAGES = frozenset(
         "litellm",
         "llama_index",
         "minio",
+        "mypy_boto3_s3",
         "opentelemetry",
         "psycopg",
         "psycopg_pool",
