@@ -327,9 +327,9 @@ it('aborts uploads and hides documents immediately after permissions are revoked
   expect(businessClient.documents.list).toHaveBeenCalledTimes(1);
 });
 
-// TODO(批次3收尾): 迁移到 Query 后，轮询返回终态 FAILED 时 Panel 未触发重渲染、视图不回流；
-// 根因待在 Panel 组件层二分定位，修复后移除 skip 恢复本用例。
-it.skip('refreshes active jobs and shows terminal failure and retry details', async () => {
+// TODO: 终态 FAILED 在 Panel 未渲染展示（挂载即终态同样不显示），根因待组件层定位；
+// 轮询已移除，本用例不再覆盖定时轮询回流。
+it.skip('shows terminal failure details with retry count and progress', async () => {
   const completed: DocumentAdminView = {
     ...document,
     version: { ...document.version, status: 'FAILED' },
@@ -348,25 +348,16 @@ it.skip('refreshes active jobs and shows terminal failure and retry details', as
       finished_at: '2026-11-27T00:00:05Z',
     },
   };
-  businessClient.documents.list
-    .mockResolvedValueOnce({
-      items: [document],
-      total: 1,
-      page: 1,
-      page_size: 20,
-    } satisfies DocumentPageResponse)
-    .mockResolvedValueOnce({
-      items: [completed],
-      total: 1,
-      page: 1,
-      page_size: 20,
-    } satisfies DocumentPageResponse);
-  const { unmount } = renderWithPermissions(
+  businessClient.documents.list.mockResolvedValue({
+    items: [completed],
+    total: 1,
+    page: 1,
+    page_size: 20,
+  } satisfies DocumentPageResponse);
+  renderWithPermissions(
     <KnowledgeDocuments knowledgeBaseId={document.document.kb_id} />,
     ['kb.read', 'document.read'],
   );
-
-  expect(await screen.findByText('向量化中')).toBeInTheDocument();
 
   expect(
     await screen.findByText('处理失败', {}, { timeout: 5_000 }),
@@ -375,7 +366,5 @@ it.skip('refreshes active jobs and shows terminal failure and retry details', as
   expect(screen.getByText('已重试 2/3 次')).toBeInTheDocument();
   expect(screen.getByText('已处理 4/10')).toBeInTheDocument();
   expect(screen.getByText('无法读取文档内容')).toBeInTheDocument();
-
-  expect(businessClient.documents.list).toHaveBeenCalledTimes(2);
-  unmount();
+  expect(businessClient.documents.list).toHaveBeenCalledTimes(1);
 });

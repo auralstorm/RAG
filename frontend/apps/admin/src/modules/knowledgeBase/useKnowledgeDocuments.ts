@@ -9,9 +9,8 @@ import type {
 } from '@enterprise-rag/api-client';
 
 const PAGE_SIZE = 20;
-const ACTIVE_JOB_POLL_INTERVAL_MS = 3_000;
 
-/** 文档列表、分页、活跃任务轮询与上传编排；资源/身份变化时由 Query 取消在途请求。 */
+/** 文档列表、分页与上传编排；资源/身份变化时由 Query 取消在途请求。 */
 export function useKnowledgeDocuments(
   knowledgeBaseId: string,
   uploadsAllowed: boolean,
@@ -43,24 +42,10 @@ export function useKnowledgeDocuments(
         { page: currentPage, page_size: PAGE_SIZE },
         signal,
       ),
-    refetchInterval: (query) => {
-      const active = (query.state.data?.items ?? []).some(
-        (item) =>
-          item.ingestion_job.status === 'QUEUED' ||
-          item.ingestion_job.status === 'RUNNING',
-      );
-      return active ? ACTIVE_JOB_POLL_INTERVAL_MS : false;
-    },
-    refetchIntervalInBackground: false,
   });
 
   const items = data?.items ?? [];
   const total = data?.total ?? 0;
-  const hasActiveJobs = items.some(
-    (item) =>
-      item.ingestion_job.status === 'QUEUED' ||
-      item.ingestion_job.status === 'RUNNING',
-  );
   const loadError = isError;
   const loading = isFetching || (isPending && !loadError);
 
@@ -112,7 +97,6 @@ export function useKnowledgeDocuments(
     currentPage,
     loading,
     loadError,
-    hasActiveJobs,
     canRead,
     canUpload,
     refresh,
