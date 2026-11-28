@@ -70,7 +70,7 @@ def memory_object_store(monkeypatch: pytest.MonkeyPatch) -> MemoryObjectStore:
     def factory(_settings: Settings) -> Generator[MemoryObjectStore, None, None]:
         yield store
 
-    monkeypatch.setattr(document_core, "open_s3_client", factory)
+    monkeypatch.setattr(document_core, "open_document_object_store", factory)
     return store
 
 
