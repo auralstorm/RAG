@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClientProvider } from '@tanstack/react-query';
 import { App as AntdApp, ConfigProvider } from 'antd';
 import zhCN from 'antd/locale/zh_CN';
 import { HelmetProvider } from 'react-helmet-async';
@@ -11,9 +11,10 @@ import useGlobalStyles from '@admin/global.style';
 import { UNCONNECTED_SESSION } from '@enterprise-rag/shared';
 import type { SessionActions, SessionState } from '@enterprise-rag/shared';
 
+import { createAdminQueryClient } from './query';
 import { SessionProvider } from './session';
 
-const queryClient = new QueryClient();
+const queryClient = createAdminQueryClient();
 
 export function App({
   router,

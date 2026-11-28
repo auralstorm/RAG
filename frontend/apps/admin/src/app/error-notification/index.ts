@@ -1,2 +1,2 @@
 export { ErrorNotificationBridge } from './ErrorNotificationBridge';
-export { notifyHttpError } from './bus';
+export { consumeHttpError, notifyHttpError } from './bus';
