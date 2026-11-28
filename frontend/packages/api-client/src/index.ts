@@ -41,6 +41,8 @@ export type CreateDirectoryDepartment =
 export type UpdateDirectoryDepartment =
   ApiComponents['schemas']['UpdateDirectoryDepartment'];
 export type PutGrant = ApiComponents['schemas']['PutGrant'];
+export type BatchKnowledgeAccess =
+  ApiComponents['schemas']['BatchKnowledgeAccess'];
 export type RoleView = ApiComponents['schemas']['RoleView'];
 export type AuditLogView = ApiComponents['schemas']['AuditLogView'];
 export type ProviderAdminView = ApiComponents['schemas']['ProviderAdminView'];
@@ -1036,7 +1038,7 @@ function isGrantView(value: unknown): value is GrantView {
     uuidPattern.test(value.grant.kb_id) &&
     typeof value.grant.principal_id === 'string' &&
     uuidPattern.test(value.grant.principal_id) &&
-    ['USER', 'ROLE', 'GROUP', 'ADMIN_USER', 'EMPLOYEE'].includes(
+    ['USER', 'ROLE', 'GROUP', 'ADMIN_USER', 'EMPLOYEE', 'DEPARTMENT'].includes(
       String(value.grant.principal_type),
     ) &&
     (value.grant.permission === 'READ' || value.grant.permission === 'MANAGE')
@@ -1171,9 +1173,9 @@ export function createApiClient(
   }
 
   async function rbacMutation(
-    method: 'PUT' | 'DELETE',
+    method: 'PUT' | 'POST' | 'DELETE',
     path: string,
-    payload: PutGrant | ConfirmedMutation | AssignRoles,
+    payload: PutGrant | BatchKnowledgeAccess | ConfirmedMutation | AssignRoles,
     signal?: AbortSignal,
   ): Promise<Response> {
     const csrf = await adminCsrf(signal);
@@ -1821,6 +1823,20 @@ export function createApiClient(
         if (!uuidPattern.test(kbId))
           throw new Error('Invalid Knowledge Base ID');
         await rbacMutation('PUT', `admin/kb-access/${kbId}`, payload, signal);
+      },
+      async batch(
+        kbId: string,
+        payload: BatchKnowledgeAccess,
+        signal?: AbortSignal,
+      ): Promise<void> {
+        if (!uuidPattern.test(kbId))
+          throw new Error('Invalid Knowledge Base ID');
+        await rbacMutation(
+          'POST',
+          `admin/kb-access/${kbId}/batch`,
+          payload,
+          signal,
+        );
       },
       async revoke(
         kbId: string,

@@ -3,8 +3,12 @@ import { App as AntdApp } from 'antd';
 import { useEffect, useRef, useState } from 'react';
 
 import { businessClient } from '@admin/api/businessClient';
-import { useSessionState } from '@admin/app/session';
-import { HttpError, type GrantView } from '@enterprise-rag/api-client';
+import { useSessionActions, useSessionState } from '@admin/app/session';
+import {
+  HttpError,
+  type DepartmentNode,
+  type GrantView,
+} from '@enterprise-rag/api-client';
 
 import type { GrantFormValues } from './knowledgeBaseForms';
 
@@ -24,6 +28,7 @@ export function useKnowledgePermissions(
   userSearch: string,
 ) {
   const session = useSessionState();
+  const sessionActions = useSessionActions();
   const policyVersion =
     session.status === 'authenticated'
       ? session.authorization.policyVersion
@@ -43,7 +48,14 @@ export function useKnowledgePermissions(
   const { message } = AntdApp.useApp();
 
   const { data, isError, error } = useQuery({
-    queryKey: ['kb', 'grants', knowledgeBaseId, revision, userSearch],
+    queryKey: [
+      'kb',
+      'grants',
+      knowledgeBaseId,
+      policyVersion,
+      revision,
+      userSearch,
+    ],
     queryFn: ({ signal }) =>
       Promise.all([
         businessClient.knowledgeAccess.grants(knowledgeBaseId, signal),
@@ -56,6 +68,7 @@ export function useKnowledgePermissions(
           },
           signal,
         ),
+        businessClient.directory.departments(signal),
       ]),
     placeholderData: (previous) => previous,
   });
@@ -64,6 +77,7 @@ export function useKnowledgePermissions(
   const roles = data?.[1] ?? [];
   const users =
     data?.[2]?.items.filter((user) => user.status === 'ACTIVE') ?? [];
+  const departments = data?.[3]?.items ?? [];
   const loadState = data ? 'ready' : isError ? 'error' : 'loading';
   const accessDenied = denied ?? (isError ? deniedStatus(error) : undefined);
 
@@ -76,16 +90,22 @@ export function useKnowledgePermissions(
   }, []);
 
   const rolesById = new Map(roles.map((item) => [item.role.id, item.role]));
-  const assignableRoles = roles;
+  const assignableRoles = roles.filter(
+    ({ role }) => role.code !== 'SUPER_ADMIN',
+  );
   const assignableUsers = users;
+  const allDepartments = flattenDepartments(departments);
+  const assignableDepartments = allDepartments.filter(
+    (department) => department.status === 'ACTIVE',
+  );
 
   function refresh() {
     setRevision((value) => value + 1);
   }
 
   async function submitGrant(
-    application: Application,
     values: GrantFormValues,
+    currentGrants: readonly GrantView[] = [],
   ): Promise<boolean> {
     if (pending.current || !canManageAcl || !policyVersion) return false;
     pending.current = true;
@@ -93,19 +113,36 @@ export function useKnowledgePermissions(
     mutation.current = controller;
     setBusy(true);
     try {
-      await businessClient.knowledgeAccess.put(
+      const upsert = (application: Application) => ({
+        application,
+        principal_type: values.principalType,
+        principal_id: values.principalId,
+        permission:
+          application === 'chat'
+            ? ('READ' as const)
+            : values.adminPermission === 'NONE'
+              ? ('READ' as const)
+              : values.adminPermission,
+      });
+      const upsertApplications: Application[] = [];
+      if (values.adminPermission !== 'NONE') upsertApplications.push('admin');
+      if (values.chatEnabled) upsertApplications.push('chat');
+      const desiredApplications = new Set(upsertApplications);
+      const revokeIds = currentGrants
+        .filter((item) => !desiredApplications.has(item.application))
+        .map((item) => item.grant.id);
+      await businessClient.knowledgeAccess.batch(
         knowledgeBaseId,
         {
           expected_policy_version: policyVersion,
           confirm: true,
-          application,
-          principal_type: values.principalType,
-          principal_id: values.principalId,
-          permission: application === 'chat' ? 'READ' : values.permission,
+          upsert: upsertApplications.map(upsert),
+          revoke_ids: revokeIds,
         },
         controller.signal,
       );
       if (!active.current) return false;
+      await sessionActions.revalidate?.();
       refresh();
       message.success('知识库授权已添加');
       return true;
@@ -129,13 +166,18 @@ export function useKnowledgePermissions(
     mutation.current = controller;
     setBusy(true);
     try {
-      await businessClient.knowledgeAccess.revoke(
+      await businessClient.knowledgeAccess.batch(
         knowledgeBaseId,
-        grant.id,
-        { expected_policy_version: policyVersion, confirm: true },
+        {
+          expected_policy_version: policyVersion,
+          confirm: true,
+          upsert: [],
+          revoke_ids: [grant.id],
+        },
         controller.signal,
       );
       if (!active.current) return;
+      await sessionActions.revalidate?.();
       refresh();
       message.success('已撤销知识库授权');
     } catch (error) {
@@ -160,9 +202,17 @@ export function useKnowledgePermissions(
     canManageAcl,
     assignableRoles,
     assignableUsers,
+    assignableDepartments,
+    departments: allDepartments,
     rolesById,
     refresh,
     submitGrant,
     revokeGrant,
   };
+}
+
+function flattenDepartments(
+  nodes: readonly DepartmentNode[],
+): DepartmentNode[] {
+  return nodes.flatMap((node) => [node, ...flattenDepartments(node.children)]);
 }

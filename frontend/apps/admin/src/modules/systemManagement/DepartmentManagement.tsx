@@ -207,9 +207,12 @@ export function DepartmentManagement() {
           type="link"
           disabled={!canManage}
           onClick={() => {
+            form.resetFields();
             form.setFieldsValue({
               name: department.name,
-              parentId: department.parent_id ?? undefined,
+              ...(department.parent_id
+                ? { parentId: department.parent_id }
+                : {}),
               leaders: [...department.leader_ids],
               deputyLeaders: [...department.deputy_ids],
               status: department.status === 'ACTIVE',

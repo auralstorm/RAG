@@ -332,21 +332,25 @@ it('uploads a new document version with an expected-version precondition', async
 });
 
 it('resumes a multipart upload and retries only the failed signed part', async () => {
-  const signedUrl = 'http://127.0.0.1:19000/enterprise-rag/upload?signature=first';
+  const signedUrl =
+    'http://127.0.0.1:19000/enterprise-rag/upload?signature=first';
   const fetcher = vi
     .fn<typeof fetch>()
     .mockResolvedValueOnce(json({ csrf_token: 'f'.repeat(64) }))
     .mockResolvedValueOnce(
-      json({
-        session: {
-          id: '00000000-0000-4000-8000-000000000013',
-          part_size_bytes: 5_242_880,
-          expires_at: '2026-11-28T12:00:00Z',
-          parts: [{ part_number: 1, url: signedUrl }],
+      json(
+        {
+          session: {
+            id: '00000000-0000-4000-8000-000000000013',
+            part_size_bytes: 5_242_880,
+            expires_at: '2026-11-28T12:00:00Z',
+            parts: [{ part_number: 1, url: signedUrl }],
+          },
+          item: null,
+          duplicate: false,
         },
-        item: null,
-        duplicate: false,
-      }, 201),
+        201,
+      ),
     )
     .mockResolvedValueOnce(new Response('temporary failure', { status: 503 }))
     .mockResolvedValueOnce(json({ csrf_token: '1'.repeat(64) }))
@@ -499,6 +503,37 @@ it('validates role and grant lists and sends ACL changes with CSRF', async () =>
     `/admin/kb-access/${kb.id}`,
   );
   expect(fetcher.mock.calls[3]?.[1]?.method).toBe('PUT');
+});
+
+it('sends department ACL batches with the current CSRF token', async () => {
+  const fetcher = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(json({ csrf_token: 'c'.repeat(64) }))
+    .mockResolvedValueOnce(new Response(null, { status: 204 }));
+  const client = createApiClient('https://api.example/backend/', fetcher);
+  const payload = {
+    expected_policy_version: 'rbac-v1:4',
+    confirm: true as const,
+    upsert: [
+      {
+        application: 'chat' as const,
+        principal_type: 'DEPARTMENT' as const,
+        principal_id: '00000000-0000-4000-8000-000000000006',
+        permission: 'READ' as const,
+      },
+    ],
+    revoke_ids: [],
+  };
+
+  await client.knowledgeAccess.batch(kb.id, payload);
+  expect(fetcher.mock.calls[1]?.[0]?.toString()).toContain(
+    `/admin/kb-access/${kb.id}/batch`,
+  );
+  expect(fetcher.mock.calls[1]?.[1]?.method).toBe('POST');
+  expect(fetcher.mock.calls[1]?.[1]?.headers).toMatchObject({
+    'X-CSRF-Token': 'c'.repeat(64),
+  });
+  expect(fetcher.mock.calls[1]?.[1]?.body).toBe(JSON.stringify(payload));
 });
 
 it('loads every ACL page before returning the role grant set', async () => {

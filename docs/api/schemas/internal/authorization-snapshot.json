@@ -158,6 +158,7 @@
         "USER",
         "ROLE",
         "GROUP",
+        "DEPARTMENT",
         "ADMIN_USER",
         "EMPLOYEE"
       ],
@@ -281,6 +282,26 @@
     "actor_ref": {
       "$ref": "#/$defs/ActorReference"
     },
+    "department_ids": {
+      "default": [],
+      "items": {
+        "format": "uuid",
+        "type": "string"
+      },
+      "title": "Department Ids",
+      "type": "array",
+      "uniqueItems": true
+    },
+    "department_lead_ids": {
+      "default": [],
+      "items": {
+        "format": "uuid",
+        "type": "string"
+      },
+      "title": "Department Lead Ids",
+      "type": "array",
+      "uniqueItems": true
+    },
     "environment": {
       "$ref": "#/$defs/Environment"
     },
@@ -298,6 +319,11 @@
     },
     "identity": {
       "$ref": "#/$defs/ExternalIdentity"
+    },
+    "is_super_admin": {
+      "default": false,
+      "title": "Is Super Admin",
+      "type": "boolean"
     },
     "observed_at": {
       "$ref": "#/$defs/UtcTimestamp"

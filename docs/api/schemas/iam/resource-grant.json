@@ -13,6 +13,7 @@
         "USER",
         "ROLE",
         "GROUP",
+        "DEPARTMENT",
         "ADMIN_USER",
         "EMPLOYEE"
       ],

@@ -328,17 +328,59 @@ def test_manage_grant_allows_read_but_read_grant_never_allows_manage() -> None:
     assert authorize(read_request(), context(), managed, now=NOW).allowed
 
 
+def test_super_admin_has_admin_kb_access_without_chat_access() -> None:
+    admin_snapshot = snapshot(resource_grants=(), is_super_admin=True)
+    manage = AuthorizationRequest(permission_code="kb.manage", purpose=AccessPurpose.ADMIN, kb_id=KB_ID)
+    assert authorize(manage, context(), admin_snapshot, now=NOW).allowed
+    assert authorize(read_request(), context(), admin_snapshot, now=NOW).allowed
+
+    chat_snapshot = snapshot(
+        resource_grants=(),
+        purpose=AccessPurpose.CHAT,
+        permission_codes=frozenset({"kb.read"}),
+        is_super_admin=True,
+    )
+    assert not authorize(
+        AuthorizationRequest(permission_code="kb.read", purpose=AccessPurpose.CHAT, kb_id=KB_ID),
+        context(purpose=AccessPurpose.CHAT),
+        chat_snapshot,
+        now=NOW,
+    ).allowed
+
+
 @pytest.mark.parametrize(
     "principal_type,principal_id,membership_field",
-    [(ResourcePrincipalType.ROLE, ROLE_ID, "role_ids"), (ResourcePrincipalType.GROUP, GROUP_ID, "group_ids")],
+    [
+        (ResourcePrincipalType.ROLE, ROLE_ID, "role_ids"),
+        (ResourcePrincipalType.GROUP, GROUP_ID, "group_ids"),
+        (ResourcePrincipalType.DEPARTMENT, GROUP_ID, "department_ids"),
+    ],
 )
 def test_role_and_group_grants_follow_current_membership(
     principal_type: ResourcePrincipalType, principal_id: UUID, membership_field: str
 ) -> None:
     resource = grant(principal_type=principal_type, principal_id=principal_id)
-    assert authorize(read_request(), context(), snapshot(resource_grants=(resource,)), now=NOW).allowed
+    member = snapshot(resource_grants=(resource,), **{membership_field: frozenset({principal_id})})
+    assert authorize(read_request(), context(), member, now=NOW).allowed
     revoked = snapshot(resource_grants=(resource,), **{membership_field: frozenset[UUID]()})
     assert not authorize(read_request(), context(), revoked, now=NOW).allowed
+
+
+def test_department_manage_grant_is_limited_to_department_leads() -> None:
+    resource = grant(
+        principal_type=ResourcePrincipalType.DEPARTMENT,
+        principal_id=GROUP_ID,
+        permission=KnowledgePermission.MANAGE,
+    )
+    manage = AuthorizationRequest(permission_code="kb.manage", purpose=AccessPurpose.ADMIN, kb_id=KB_ID)
+    member = snapshot(resource_grants=(resource,), department_ids=frozenset({GROUP_ID}))
+    lead = snapshot(
+        resource_grants=(resource,),
+        department_ids=frozenset({GROUP_ID}),
+        department_lead_ids=frozenset({GROUP_ID}),
+    )
+    assert not authorize(manage, context(), member, now=NOW).allowed
+    assert authorize(manage, context(), lead, now=NOW).allowed
 
 
 def test_legacy_acl_needs_the_exact_source_binding_even_when_uuid_equals_user_id() -> None:

@@ -126,7 +126,7 @@ def rbac(auth: AuthFixture) -> Iterator[RbacFixture]:
                 "embedding_dimensions,created_by) VALUES(%s,%s,'ACTIVE',%s,%s,1024,%s)",
                 (kb_id, kb_name, embedding_model_id, embedding_config_version, auth.user_id),
             )
-            for role, permission in (("SUPER_ADMIN", "MANAGE"), ("AUDIT_READONLY", "READ")):
+            for role, permission in (("AUDIT_READONLY", "READ"),):
                 connection.execute(
                     "INSERT INTO kb_resource_grants(id,kb_id,purpose,principal_type,principal_id,permission) VALUES(%s,%s,'admin','ROLE',%s,%s)",
                     (uuid4(), kb_id, roles[role], permission),
@@ -633,6 +633,110 @@ def test_acl_read_requires_resource_access_and_grants_reference_existing_resourc
     )
     assert rbac.admin.get(f"/api/v1/admin/kb-access/{rbac.kb_a}").status_code == 200
     assert rbac.clients["AUDIT_READONLY"].get(f"/api/v1/admin/kb-access/{unknown}").status_code == 403
+
+
+def test_super_admin_admin_kb_access_is_role_derived_and_has_no_chat_grant(rbac: RbacFixture) -> None:
+    assert rbac.admin.get(f"/api/v1/authorization/admin/knowledge-bases/{rbac.kb_a}").json() == {
+        "kb_id": str(rbac.kb_a),
+        "can_manage": True,
+    }
+    scopes = rbac.admin.get("/api/v1/authorization/admin/knowledge-bases?page=1&page_size=20").json()["items"]
+    assert {item["kb_id"] for item in scopes} == {str(rbac.kb_a), str(rbac.kb_b)}
+    assert all(item["can_manage"] for item in scopes)
+    grants = rbac.admin.get(f"/api/v1/admin/kb-access/{rbac.kb_a}").json()["items"]
+    assert all(
+        item["grant"]["principal_id"] != str(rbac.roles["SUPER_ADMIN"])
+        for item in grants
+        if item["application"] == "admin"
+    )
+
+
+def test_department_acl_batch_is_atomic_and_uses_live_membership(rbac: RbacFixture) -> None:
+    department_id = uuid4()
+    with Connection.connect(postgres_conninfo(rbac.auth.settings)) as connection:
+        connection.execute(
+            "INSERT INTO departments(id,name,status) VALUES(%s,'授权测试部门','ACTIVE')", (department_id,)
+        )
+        connection.execute(
+            "INSERT INTO department_memberships(department_id,user_id,duty) VALUES(%s,%s,'LEAD'),(%s,%s,'MEMBER')",
+            (department_id, rbac.users["KB_ADMIN"], department_id, rbac.users["EMPLOYEE"]),
+        )
+
+    path = f"/api/v1/admin/kb-access/{rbac.kb_b}/batch"
+    payload = {
+        "upsert": [
+            {
+                "application": "admin",
+                "principal_type": "DEPARTMENT",
+                "principal_id": str(department_id),
+                "permission": "READ",
+            },
+            {
+                "application": "chat",
+                "principal_type": "DEPARTMENT",
+                "principal_id": str(department_id),
+                "permission": "READ",
+            },
+        ],
+        "revoke_ids": [],
+    }
+    assert rbac.mutate("POST", path, payload).status_code == 204
+    assert rbac.clients["KB_ADMIN"].get(f"/api/v1/authorization/admin/knowledge-bases/{rbac.kb_b}").status_code == 200
+    employee = rbac.clients["EMPLOYEE"]
+    assert (
+        employee.post(
+            "/api/v1/auth/chat/login",
+            headers={"Origin": "http://127.0.0.1:5173"},
+            json={"username": "EMPLOYEE", "password": PASSWORD},
+        ).status_code
+        == 200
+    )
+    assert employee.get(f"/api/v1/authorization/chat/knowledge-bases/{rbac.kb_b}").status_code == 200
+
+    before_membership_change = rbac.version()
+    with Connection.connect(postgres_conninfo(rbac.auth.settings)) as connection:
+        connection.execute(
+            "DELETE FROM department_memberships WHERE department_id=%s AND user_id=%s",
+            (department_id, rbac.users["EMPLOYEE"]),
+        )
+    assert rbac.version() != before_membership_change
+    assert employee.get(f"/api/v1/authorization/chat/knowledge-bases/{rbac.kb_b}").status_code == 403
+
+    grants = rbac.admin.get(f"/api/v1/admin/kb-access/{rbac.kb_b}").json()["items"]
+    ids = [
+        item["grant"]["id"]
+        for item in grants
+        if item["grant"]["principal_type"] == "DEPARTMENT" and item["grant"]["principal_id"] == str(department_id)
+    ]
+    assert len(ids) == 2
+    assert rbac.mutate("POST", path, {"upsert": [], "revoke_ids": ids}).status_code == 204
+    assert employee.get(f"/api/v1/authorization/chat/knowledge-bases/{rbac.kb_b}").status_code == 403
+
+
+def test_department_batch_with_stale_revoke_writes_no_partial_grants(rbac: RbacFixture) -> None:
+    department_id = uuid4()
+    with Connection.connect(postgres_conninfo(rbac.auth.settings)) as connection:
+        connection.execute(
+            "INSERT INTO departments(id,name,status) VALUES(%s,'批次回滚部门','ACTIVE')", (department_id,)
+        )
+    response = rbac.mutate(
+        "POST",
+        f"/api/v1/admin/kb-access/{rbac.kb_b}/batch",
+        {
+            "upsert": [
+                {
+                    "application": "chat",
+                    "principal_type": "DEPARTMENT",
+                    "principal_id": str(department_id),
+                    "permission": "READ",
+                }
+            ],
+            "revoke_ids": [str(uuid4())],
+        },
+    )
+    assert response.status_code == 409
+    grants = rbac.admin.get(f"/api/v1/admin/kb-access/{rbac.kb_b}").json()["items"]
+    assert all(item["grant"]["principal_id"] != str(department_id) for item in grants)
 
 
 def test_legacy_principal_type_isolation_and_chat_grant_revocation(rbac: RbacFixture) -> None:

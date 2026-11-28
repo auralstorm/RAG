@@ -29,6 +29,7 @@ class ResourcePrincipalType(StrEnum):
     USER = "USER"
     ROLE = "ROLE"
     GROUP = "GROUP"
+    DEPARTMENT = "DEPARTMENT"
     ADMIN_USER = "ADMIN_USER"
     EMPLOYEE = "EMPLOYEE"
 
@@ -102,7 +103,10 @@ class AuthorizationSnapshot(IamContract):
     purpose: AccessPurpose
     policy_version: PolicyVersion
     role_ids: frozenset[UUID]
+    department_ids: frozenset[UUID] = frozenset()
+    department_lead_ids: frozenset[UUID] = frozenset()
     group_ids: frozenset[UUID]
+    is_super_admin: bool = False
     permission_codes: frozenset[PermissionCode]
     resource_grants: tuple[ResourceGrant, ...] = Field(repr=False)
     subject_bindings: tuple[SubjectBinding, ...] = Field(repr=False)

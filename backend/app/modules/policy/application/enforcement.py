@@ -41,6 +41,8 @@ class PolicyEnforcer:
         session = await self.sessions.current_in_transaction(repository, application, token)
         roles = await repository.roles(session.user.id)
         bindings = await repository.bindings(session.user.id)
+        department_ids = await repository.department_ids(session.user.id)
+        department_lead_ids = await repository.department_lead_ids(session.user.id)
         grants = await repository.grants(application, session.user.id, roles, bindings)
         permission_codes = (
             frozenset(
@@ -78,7 +80,10 @@ class PolicyEnforcer:
             purpose=AccessPurpose(application),
             policy_version=version,
             role_ids=frozenset(item.role.id for item in roles),
+            department_ids=department_ids,
+            department_lead_ids=department_lead_ids,
             group_ids=frozenset(),
+            is_super_admin=any(item.role.code == "SUPER_ADMIN" for item in roles),
             permission_codes=permission_codes,
             resource_grants=grants,
             subject_bindings=bindings,

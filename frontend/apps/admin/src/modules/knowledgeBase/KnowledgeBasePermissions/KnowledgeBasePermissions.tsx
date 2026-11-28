@@ -9,6 +9,7 @@ import {
   Segmented,
   Select,
   Space,
+  Switch,
   Table,
   Tag,
   Typography,
@@ -16,12 +17,11 @@ import {
 } from 'antd';
 import { useDeferredValue, useState } from 'react';
 
-import type { GrantView } from '@enterprise-rag/api-client';
+import type { DepartmentNode, GrantView } from '@enterprise-rag/api-client';
 
 import type { GrantFormValues } from '../knowledgeBaseForms';
 import { useKnowledgePermissions } from '../useKnowledgePermissions';
 
-type Application = GrantView['application'];
 type Grant = GrantView['grant'];
 type PrincipalType = GrantFormValues['principalType'];
 
@@ -44,11 +44,18 @@ function principalTypeLabel(type: Grant['principal_type']) {
   const labels: Record<Grant['principal_type'], string> = {
     USER: '用户',
     ROLE: '角色',
+    DEPARTMENT: '部门',
     GROUP: '部门 / 用户组',
     ADMIN_USER: '管理员账号',
     EMPLOYEE: '员工身份',
   };
   return labels[type];
+}
+
+function isEditablePrincipalType(
+  type: Grant['principal_type'],
+): type is PrincipalType {
+  return type === 'USER' || type === 'ROLE' || type === 'DEPARTMENT';
 }
 
 /** Combine application-specific ACL grants into one row per principal. */
@@ -59,6 +66,7 @@ function buildPrincipalRows(
     { code: string; name: string; protected: boolean }
   >,
   usersById: ReadonlyMap<string, { display_name: string; username: string }>,
+  departmentsById: ReadonlyMap<string, DepartmentNode>,
 ): PrincipalRow[] {
   const rows = new Map<string, PrincipalRow>();
   const superAdmin = [...rolesById.entries()].find(
@@ -88,6 +96,10 @@ function buildPrincipalRows(
       grant.principal_type === 'USER'
         ? usersById.get(grant.principal_id)
         : undefined;
+    const department =
+      grant.principal_type === 'DEPARTMENT'
+        ? departmentsById.get(grant.principal_id)
+        : undefined;
     const current = rows.get(key) ?? {
       key,
       principalType: grant.principal_type,
@@ -95,14 +107,20 @@ function buildPrincipalRows(
       name:
         role?.name ??
         user?.display_name ??
+        department?.name ??
         principalTypeLabel(grant.principal_type),
-      detail: role?.code ?? user?.username ?? grant.principal_id,
+      detail:
+        role?.code ??
+        user?.username ??
+        (department
+          ? `${department.member_count} 人 · 负责人 ${department.leader_names.join('、') || '未指定'}`
+          : grant.principal_id),
       builtIn: false,
     };
     rows.set(key, {
       ...current,
-      adminGrant: item.application === 'admin' ? grant : current.adminGrant,
-      chatGrant: item.application === 'chat' ? grant : current.chatGrant,
+      ...(item.application === 'admin' ? { adminGrant: grant } : {}),
+      ...(item.application === 'chat' ? { chatGrant: grant } : {}),
     });
   }
 
@@ -128,6 +146,8 @@ export function KnowledgeBasePermissions({
     canManageAcl,
     assignableRoles,
     assignableUsers,
+    assignableDepartments,
+    departments,
     refresh,
     submitGrant,
     revokeGrant,
@@ -135,10 +155,11 @@ export function KnowledgeBasePermissions({
   const [form] = Form.useForm<GrantFormValues>();
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [target, setTarget] = useState<PrincipalRow>();
-  const scope = Form.useWatch('scope', form) as
-    GrantFormValues['scope'] | undefined;
   const principalType = Form.useWatch('principalType', form) as
     PrincipalType | undefined;
+  const adminPermission = Form.useWatch('adminPermission', form) as
+    GrantFormValues['adminPermission'] | undefined;
+  const chatEnabled = Form.useWatch('chatEnabled', form) as boolean | undefined;
 
   if (accessDenied)
     return (
@@ -165,24 +186,29 @@ export function KnowledgeBasePermissions({
       { display_name: user.display_name, username: user.username },
     ]),
   );
-  const rows = buildPrincipalRows(grants, rolesById, usersById);
+  const departmentsById = new Map(
+    departments.map((department) => [department.id, department]),
+  );
+  const rows = buildPrincipalRows(
+    grants,
+    rolesById,
+    usersById,
+    departmentsById,
+  );
 
   function openDrawer(principal?: PrincipalRow) {
-    if (
-      principal &&
-      principal.principalType !== 'USER' &&
-      principal.principalType !== 'ROLE'
-    )
-      return;
+    if (principal && !isEditablePrincipalType(principal.principalType)) return;
     const principalType: PrincipalType =
-      principal?.principalType === 'ROLE' ? 'ROLE' : 'USER';
+      principal && isEditablePrincipalType(principal.principalType)
+        ? principal.principalType
+        : 'DEPARTMENT';
     setTarget(principal);
     form.resetFields();
     form.setFieldsValue({
-      scope: principal?.builtIn ? 'chat' : 'admin',
       principalType,
-      principalId: principal?.principalId,
-      permission: 'READ',
+      ...(principal ? { principalId: principal.principalId } : {}),
+      adminPermission: principal?.adminGrant?.permission ?? 'NONE',
+      chatEnabled: principal ? Boolean(principal.chatGrant) : true,
     });
     setDrawerOpen(true);
   }
@@ -196,9 +222,15 @@ export function KnowledgeBasePermissions({
 
   async function saveGrant() {
     const values = await form.validateFields();
-    if (values.scope === 'both') return;
-    const application: Application = values.scope;
-    if (await submitGrant(application, values)) closeDrawer();
+    const currentGrants: GrantView[] = [
+      ...(target?.adminGrant
+        ? [{ application: 'admin' as const, grant: target.adminGrant }]
+        : []),
+      ...(target?.chatGrant
+        ? [{ application: 'chat' as const, grant: target.chatGrant }]
+        : []),
+    ];
+    if (await submitGrant(values, currentGrants)) closeDrawer();
   }
 
   function revokeCell(grant: Grant | undefined) {
@@ -291,9 +323,9 @@ export function KnowledgeBasePermissions({
       render: (_value, row) =>
         canManageAcl &&
         !row.builtIn &&
-        (row.principalType === 'USER' || row.principalType === 'ROLE') ? (
+        isEditablePrincipalType(row.principalType) ? (
           <Button type="link" disabled={busy} onClick={() => openDrawer(row)}>
-            添加授权
+            调整授权
           </Button>
         ) : null,
     },
@@ -305,7 +337,7 @@ export function KnowledgeBasePermissions({
         type="info"
         showIcon
         title="Admin 管理还需 Admin 入口与对应操作权限；Chat 检索还需有效 Chat 入口。"
-        description="SUPER_ADMIN 为内置系统角色，界面按全库管理策略展示；服务端全库授权规则仍待接入。"
+        description="SUPER_ADMIN 由服务端固定获得全库 Admin 管理权限；Chat 检索仍需单独授权。部门 Chat 授权按当前有效成员关系生效，Admin 管理仅匹配部门负责人及副负责人。"
       />
       {canManageAcl ? (
         <Space style={{ display: 'flex', justifyContent: 'flex-end' }}>
@@ -352,7 +384,7 @@ export function KnowledgeBasePermissions({
               type="primary"
               onClick={() => void saveGrant()}
               loading={busy}
-              disabled={scope === 'both'}
+              disabled={adminPermission === 'NONE' && !chatEnabled}
             >
               确认授权
             </Button>
@@ -360,38 +392,21 @@ export function KnowledgeBasePermissions({
         }
       >
         <Space orientation="vertical" size="middle" style={{ display: 'flex' }}>
+          <Alert
+            type="info"
+            showIcon
+            title="授权仅作用于当前知识库。Admin 入口/操作角色与 Chat 入口仍单独校验。"
+          />
           <Form<GrantFormValues>
             form={form}
             layout="vertical"
             initialValues={{
-              scope: 'admin',
-              principalType: 'USER',
-              permission: 'READ',
+              principalType: 'DEPARTMENT',
+              adminPermission: 'NONE',
+              chatEnabled: true,
             }}
             preserve={false}
           >
-            <Form.Item
-              label="授予范围"
-              name="scope"
-              rules={[{ required: true }]}
-            >
-              <Segmented
-                block
-                options={
-                  target?.builtIn
-                    ? [{ label: 'Chat 检索', value: 'chat' }]
-                    : [
-                        { label: 'Admin 管理', value: 'admin' },
-                        { label: 'Chat 检索', value: 'chat' },
-                        {
-                          label: '两者（事务接口待接入）',
-                          value: 'both',
-                          disabled: true,
-                        },
-                      ]
-                }
-              />
-            </Form.Item>
             <Form.Item
               label="授权对象类型"
               name="principalType"
@@ -401,6 +416,7 @@ export function KnowledgeBasePermissions({
                 block
                 disabled={target !== undefined}
                 options={[
+                  { label: '部门', value: 'DEPARTMENT' },
                   { label: '用户', value: 'USER' },
                   { label: '角色', value: 'ROLE' },
                 ]}
@@ -408,55 +424,90 @@ export function KnowledgeBasePermissions({
               />
             </Form.Item>
             <Form.Item
-              label={principalType === 'ROLE' ? '角色' : '用户'}
+              label={
+                principalType === 'ROLE'
+                  ? '角色'
+                  : principalType === 'DEPARTMENT'
+                    ? '部门'
+                    : '用户'
+              }
               name="principalId"
               rules={[{ required: true, message: '请选择授权对象。' }]}
+              extra={
+                principalType === 'DEPARTMENT'
+                  ? '主路径：部门成员随当前组织关系获得检索权，移出部门后自动失效；不继承下级部门。'
+                  : principalType === 'ROLE'
+                    ? '适合同岗共享授权，不随成员部门变化。'
+                    : '适用于跨部门个人或临时协作授权。'
+              }
             >
               <Select
-                aria-label={principalType === 'ROLE' ? '授权角色' : '授权用户'}
+                aria-label={
+                  principalType === 'ROLE'
+                    ? '授权角色'
+                    : principalType === 'DEPARTMENT'
+                      ? '授权部门'
+                      : '授权用户'
+                }
                 disabled={target !== undefined || loadState !== 'ready'}
                 loading={loadState === 'loading'}
                 showSearch={
-                  principalType === 'ROLE'
-                    ? { optionFilterProp: 'label' }
-                    : { filterOption: false, onSearch: setUserSearchInput }
+                  principalType === 'USER'
+                    ? { filterOption: false, onSearch: setUserSearchInput }
+                    : { optionFilterProp: 'label' }
                 }
                 placeholder={
-                  principalType === 'ROLE' ? '选择角色' : '搜索有效用户'
+                  principalType === 'ROLE'
+                    ? '选择角色'
+                    : principalType === 'DEPARTMENT'
+                      ? '选择有效部门'
+                      : '搜索有效用户'
                 }
                 options={
                   principalType === 'ROLE'
-                    ? assignableRoles
-                        .filter(
-                          ({ role }) =>
-                            role.code !== 'SUPER_ADMIN' || target?.builtIn,
-                        )
-                        .map(({ role }) => ({
-                          value: role.id,
-                          label: `${role.name}（${role.code}）`,
-                        }))
-                    : assignableUsers.map((user) => ({
-                        value: user.id,
-                        label: `${user.display_name}（${user.username}）`,
+                    ? assignableRoles.map(({ role }) => ({
+                        value: role.id,
+                        label: `${role.name}（${role.code}）`,
                       }))
+                    : principalType === 'DEPARTMENT'
+                      ? assignableDepartments.map((department) => ({
+                          value: department.id,
+                          label: `${department.name}（${department.member_count} 人）`,
+                        }))
+                      : assignableUsers.map((user) => ({
+                          value: user.id,
+                          label: `${user.display_name}（${user.username}）`,
+                        }))
                 }
               />
             </Form.Item>
-            {scope === 'admin' ? (
-              <Form.Item
-                label="Admin 知识库权限"
-                name="permission"
-                rules={[{ required: true }]}
-              >
-                <Segmented
-                  block
-                  options={[
-                    { label: '读取', value: 'READ' },
-                    { label: '管理（含读取）', value: 'MANAGE' },
-                  ]}
-                />
-              </Form.Item>
+            <Typography.Text strong>授予能力</Typography.Text>
+            <Form.Item label="Admin 管理" name="adminPermission">
+              <Select
+                options={[
+                  { label: '不授权', value: 'NONE' },
+                  { label: '读取', value: 'READ' },
+                  { label: '管理（含读取）', value: 'MANAGE' },
+                ]}
+              />
+            </Form.Item>
+            {principalType === 'DEPARTMENT' && adminPermission === 'MANAGE' ? (
+              <Typography.Text type="secondary">
+                管理权限只对该部门负责人及副负责人生效。
+              </Typography.Text>
             ) : null}
+            <Form.Item
+              label="Chat 检索"
+              name="chatEnabled"
+              valuePropName="checked"
+              extra={
+                principalType === 'DEPARTMENT'
+                  ? '开启后，该部门当前有效成员可检索此知识库。'
+                  : '开启后，该对象可检索此知识库。'
+              }
+            >
+              <Switch checkedChildren="可检索" unCheckedChildren="未授权" />
+            </Form.Item>
           </Form>
         </Space>
       </Drawer>

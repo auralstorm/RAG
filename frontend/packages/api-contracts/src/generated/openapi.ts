@@ -70,6 +70,23 @@ export interface paths {
     readonly patch?: never;
     readonly trace?: never;
   };
+  readonly '/api/v1/admin/kb-access/{kb_id}/batch': {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    readonly put?: never;
+    /** Mutate Grants */
+    readonly post: operations['mutate_grants_api_v1_admin_kb_access__kb_id__batch_post'];
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
   readonly '/api/v1/admin/kb-access/{kb_id}/{grant_id}': {
     readonly parameters: {
       readonly query?: never;
@@ -875,6 +892,35 @@ export interface components {
       readonly csrf_token: string;
       readonly expires_at: components['schemas']['UtcTimestamp'];
       readonly user: components['schemas']['User'];
+    };
+    /** BatchGrant */
+    readonly BatchGrant: {
+      readonly application: components['schemas']['Application'];
+      readonly permission: components['schemas']['KnowledgePermission'];
+      /**
+       * Principal Id
+       * Format: uuid
+       */
+      readonly principal_id: string;
+      /**
+       * Principal Type
+       * @enum {string}
+       */
+      readonly principal_type:
+        'USER' | 'ROLE' | 'ADMIN_USER' | 'EMPLOYEE' | 'DEPARTMENT';
+    };
+    /** BatchKnowledgeAccess */
+    readonly BatchKnowledgeAccess: {
+      /**
+       * Confirm
+       * @constant
+       */
+      readonly confirm: true;
+      readonly expected_policy_version: components['schemas']['PolicyVersion'];
+      /** Revoke Ids */
+      readonly revoke_ids: readonly string[];
+      /** Upsert */
+      readonly upsert: readonly components['schemas']['BatchGrant'][];
     };
     /** CapabilityView */
     readonly CapabilityView: {
@@ -1910,7 +1956,8 @@ export interface components {
        * Principal Type
        * @enum {string}
        */
-      readonly principal_type: 'USER' | 'ROLE' | 'ADMIN_USER' | 'EMPLOYEE';
+      readonly principal_type:
+        'USER' | 'ROLE' | 'ADMIN_USER' | 'EMPLOYEE' | 'DEPARTMENT';
     };
     /** ReadinessReport */
     readonly ReadinessReport: {
@@ -1963,7 +2010,7 @@ export interface components {
      * @enum {string}
      */
     readonly ResourcePrincipalType:
-      'USER' | 'ROLE' | 'GROUP' | 'ADMIN_USER' | 'EMPLOYEE';
+      'USER' | 'ROLE' | 'GROUP' | 'DEPARTMENT' | 'ADMIN_USER' | 'EMPLOYEE';
     /**
      * Role
      * @description Role metadata does not grant permissions; assignments and grants are separate facts.
@@ -3035,6 +3082,156 @@ export interface operations {
     readonly requestBody: {
       readonly content: {
         readonly 'application/json': components['schemas']['PutGrant'];
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 204: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description 请求格式不正确 */
+      readonly 400: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 请先登录 */
+      readonly 401: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 没有访问此资源的权限 */
+      readonly 403: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 请求的资源不存在 */
+      readonly 404: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 此资源不支持该请求方法 */
+      readonly 405: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 资源状态冲突，请刷新后重试 */
+      readonly 409: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 请求内容超过允许大小 */
+      readonly 413: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 不支持该内容类型 */
+      readonly 415: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 请求参数不合法 */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 请求过于频繁，请稍后重试 */
+      readonly 429: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 服务暂时无法完成请求 */
+      readonly 500: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 上游服务暂时不可用 */
+      readonly 502: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 服务暂时不可用 */
+      readonly 503: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 上游服务响应超时 */
+      readonly 504: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+    };
+  };
+  readonly mutate_grants_api_v1_admin_kb_access__kb_id__batch_post: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path: {
+        readonly kb_id: string;
+      };
+      readonly cookie?: never;
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly 'application/json': components['schemas']['BatchKnowledgeAccess'];
       };
     };
     readonly responses: {

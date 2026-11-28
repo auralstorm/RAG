@@ -322,7 +322,7 @@ export interface components {
      * @enum {string}
      */
     readonly ResourcePrincipalType:
-      'USER' | 'ROLE' | 'GROUP' | 'ADMIN_USER' | 'EMPLOYEE';
+      'USER' | 'ROLE' | 'GROUP' | 'DEPARTMENT' | 'ADMIN_USER' | 'EMPLOYEE';
     /**
      * SystemRoleCode
      * @enum {string}

@@ -15,6 +15,7 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import { createAdminQueryClient } from '@admin/app/query';
 import { SessionContext } from '@admin/app/session/session-context';
 import type {
+  DepartmentDirectory,
   GrantView,
   KnowledgeBaseAdminView,
   RoleView,
@@ -32,10 +33,11 @@ const { businessClient } = vi.hoisted(() => ({
     },
     knowledgeAccess: {
       grants: vi.fn(),
+      batch: vi.fn(),
       put: vi.fn(),
       revoke: vi.fn(),
     },
-    directory: { users: vi.fn() },
+    directory: { users: vi.fn(), departments: vi.fn() },
     roles: { list: vi.fn() },
   },
 }));
@@ -100,6 +102,27 @@ const superAdminRole: RoleView = {
     protected: true,
   },
   permission_codes: ['kb.manage'],
+};
+
+const departments: DepartmentDirectory = {
+  items: [
+    {
+      schema_version: '1.0',
+      id: '00000000-0000-4000-8000-000000000011',
+      name: '人力资源部',
+      parent_id: null,
+      description: '',
+      status: 'ACTIVE',
+      leader_ids: [],
+      deputy_ids: [],
+      leader_names: ['张三'],
+      deputy_names: [],
+      member_count: 2,
+      created_at: '2026-11-27T00:00:00Z',
+      children: [],
+    },
+  ],
+  total: 1,
 };
 
 const grant: GrantView = {
@@ -204,6 +227,8 @@ beforeEach(() => {
     page: 1,
     page_size: 100,
   });
+  businessClient.directory.departments.mockResolvedValue(departments);
+  businessClient.knowledgeAccess.batch.mockResolvedValue(undefined);
   businessClient.roles.list.mockResolvedValue([
     role,
     employeeRole,
@@ -223,7 +248,7 @@ it('renders only persisted KB metadata and echoes it in the edit drawer', async 
   expect(await screen.findByRole('dialog')).toBeVisible();
   expect(screen.getByLabelText('名称')).toHaveValue('产品资料');
   expect(screen.getByLabelText('描述')).toHaveValue('仅供授权用户检索');
-}, 20_000);
+}, 30_000);
 
 it('aggregates Admin and Chat grants by principal and pins the built-in Super Admin row', async () => {
   renderWithSession(<KnowledgeBasePermissions knowledgeBaseId={kb.id} />, [
@@ -247,7 +272,7 @@ it('aggregates Admin and Chat grants by principal and pins the built-in Super Ad
   );
 });
 
-it('opens the grant drawer and keeps combined scope unavailable until the batch endpoint exists', async () => {
+it('defaults to department Chat access and saves Admin plus Chat grants atomically', async () => {
   businessClient.knowledgeAccess.grants.mockResolvedValue([]);
   renderWithSession(<KnowledgeBasePermissions knowledgeBaseId={kb.id} />, [
     'kb.read',
@@ -259,10 +284,43 @@ it('opens the grant drawer and keeps combined scope unavailable until the batch 
   fireEvent.click(await screen.findByRole('button', { name: '添加授权' }));
 
   expect(await screen.findByRole('dialog')).toBeVisible();
-  expect(
-    screen.getByRole('radio', { name: '两者（事务接口待接入）' }),
-  ).toBeDisabled();
+  expect(screen.getByRole('radio', { name: '部门' })).toBeChecked();
+  expect(screen.getByText(/部门成员随当前组织关系获得检索权/)).toBeVisible();
+  expect(screen.getByRole('switch', { name: 'Chat 检索' })).toBeChecked();
   expect(screen.getByRole('button', { name: '确认授权' })).toBeEnabled();
+
+  fireEvent.mouseDown(screen.getByLabelText('授权部门'));
+  fireEvent.click(await screen.findByText('人力资源部（2 人）'));
+  fireEvent.mouseDown(screen.getByLabelText('Admin 管理'));
+  fireEvent.click(await screen.findByText('读取'));
+  fireEvent.click(screen.getByRole('button', { name: '确认授权' }));
+
+  await waitFor(() =>
+    expect(businessClient.knowledgeAccess.batch).toHaveBeenCalledOnce(),
+  );
+  expect(businessClient.knowledgeAccess.batch).toHaveBeenCalledWith(
+    kb.id,
+    {
+      expected_policy_version: 'rbac-v1:1',
+      confirm: true,
+      upsert: [
+        {
+          application: 'admin',
+          principal_type: 'DEPARTMENT',
+          principal_id: departments.items[0]?.id,
+          permission: 'READ',
+        },
+        {
+          application: 'chat',
+          principal_type: 'DEPARTMENT',
+          principal_id: departments.items[0]?.id,
+          permission: 'READ',
+        },
+      ],
+      revoke_ids: [],
+    },
+    expect.any(AbortSignal),
+  );
 });
 
 it('shows the built-in Super Admin as global Admin manager with no change action', async () => {

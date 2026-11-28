@@ -162,9 +162,9 @@ describe('admin route permissions', () => {
   });
 
   it.each([
-    ['/system-management/users', 'user.read', '用户目录接口尚未接入'],
+    ['/system-management/users', 'user.read', '搜索用户', 'input'],
     ['/system-management/roles', 'role.read', '角色页面尚未接入管理 API'],
-    ['/system-management/departments', 'employee.read', '部门目录接口尚未接入'],
+    ['/system-management/departments', 'employee.read', '搜索部门', 'input'],
     [
       '/system-management/menus',
       'role.read',
@@ -172,7 +172,7 @@ describe('admin route permissions', () => {
     ],
   ])(
     'renders %s with its read permission',
-    async (path, permission, status) => {
+    async (path, permission, status, selector = 'text') => {
       vi.stubGlobal('__APP_VERSION__', '0.1.0');
       vi.stubGlobal('__REACT_VERSION__', '19.3.1');
       vi.stubGlobal('__VITE_VERSION__', '8.3.6');
@@ -193,7 +193,11 @@ describe('admin route permissions', () => {
           }}
         />,
       );
-      expect(await screen.findByText(status)).toBeVisible();
+      expect(
+        selector === 'input'
+          ? await screen.findByRole('textbox', { name: status })
+          : await screen.findByText(status),
+      ).toBeVisible();
     },
   );
 

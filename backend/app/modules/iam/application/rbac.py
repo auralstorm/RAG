@@ -253,6 +253,15 @@ class RbacService:
                 item.role.id == grant.principal_id for item in await repository.roles()
             ):
                 raise RbacConflict()
+            if grant.principal_type is ResourcePrincipalType.DEPARTMENT and not await repository.department_is_active(
+                grant.principal_id
+            ):
+                raise RbacConflict()
+            if grant.principal_type is ResourcePrincipalType.ROLE and any(
+                item.role.id == grant.principal_id and item.role.code == "SUPER_ADMIN"
+                for item in await repository.roles()
+            ):
+                raise AuthorizationDenied()
             before = next(
                 (
                     item
@@ -280,11 +289,118 @@ class RbacService:
                 )
             )
 
+    async def mutate_grants(
+        self,
+        token: str,
+        context: MutationContext,
+        kb_id: UUID,
+        upserts: tuple[tuple[Application, ResourceGrant], ...],
+        revoke_ids: tuple[UUID, ...],
+    ) -> None:
+        """Apply ACL changes and their audit records in one policy-checked transaction."""
+        async with self._write(token, context, "acl.manage", AuditAction.PERMISSION_CHANGE, kb_id) as (
+            repository,
+            authority,
+        ):
+            existing = await repository.all_grants(kb_id)
+            existing_by_id = {grant.id: (application, grant) for application, grant in existing}
+            revoke_targets = [existing_by_id.get(grant_id) for grant_id in revoke_ids]
+            if any(target is None for target in revoke_targets):
+                raise RbacConflict()
+            roles = await repository.roles()
+            role_by_id = {item.role.id: item.role for item in roles}
+            upsert_keys = {(app, grant.principal_type, grant.principal_id) for app, grant in upserts}
+            revoke_keys = {
+                (target[0], target[1].principal_type, target[1].principal_id)
+                for target in revoke_targets
+                if target is not None
+            }
+            if upsert_keys & revoke_keys:
+                raise RbacConflict()
+
+            for application, grant in upserts:
+                if grant.kb_id != kb_id or (application == "chat" and grant.permission is not KnowledgePermission.READ):
+                    raise AuthorizationDenied()
+                if (
+                    grant.principal_type is ResourcePrincipalType.USER
+                    and await repository.user(grant.principal_id) is None
+                ):
+                    raise RbacConflict()
+                if grant.principal_type is ResourcePrincipalType.ROLE and grant.principal_id not in role_by_id:
+                    raise RbacConflict()
+                if (
+                    grant.principal_type is ResourcePrincipalType.DEPARTMENT
+                    and not await repository.department_is_active(grant.principal_id)
+                ):
+                    raise RbacConflict()
+                if (
+                    grant.principal_type is ResourcePrincipalType.ROLE
+                    and role_by_id[grant.principal_id].code == "SUPER_ADMIN"
+                ):
+                    raise AuthorizationDenied()
+
+            for target in revoke_targets:
+                if target is None:
+                    continue
+                application, grant = target
+                role = (
+                    role_by_id.get(grant.principal_id) if grant.principal_type is ResourcePrincipalType.ROLE else None
+                )
+                if role is not None and role.code == "SUPER_ADMIN":
+                    raise AuthorizationDenied()
+
+            for application, grant in upserts:
+                before = next(
+                    (
+                        item
+                        for purpose, item in existing
+                        if purpose == application
+                        and item.principal_type == grant.principal_type
+                        and item.principal_id == grant.principal_id
+                    ),
+                    None,
+                )
+                await repository.put_grant(application, grant)
+                after = grant.model_copy(update={"id": before.id}) if before else grant
+                await repository.audit(
+                    self._event(
+                        authority,
+                        context,
+                        AuditAction.PERMISSION_CHANGE,
+                        AuditResult.SUCCEEDED,
+                        kb_id,
+                        AuditSnapshot(enabled=True, resource_grant=before, resource_purpose=AccessPurpose(application))
+                        if before
+                        else AuditSnapshot(enabled=False),
+                        AuditSnapshot(enabled=True, resource_grant=after, resource_purpose=AccessPurpose(application)),
+                    )
+                )
+
+            for target in revoke_targets:
+                if target is None:
+                    continue
+                application, grant = target
+                if not await repository.delete_grant(kb_id, grant.id):
+                    raise RbacConflict()
+                await repository.audit(
+                    self._event(
+                        authority,
+                        context,
+                        AuditAction.PERMISSION_CHANGE,
+                        AuditResult.SUCCEEDED,
+                        kb_id,
+                        AuditSnapshot(enabled=True, resource_grant=grant, resource_purpose=AccessPurpose(application)),
+                        AuditSnapshot(enabled=False),
+                    )
+                )
+
     async def list_grants(self, token: str, kb_id: UUID) -> tuple[tuple[Application, ResourceGrant], ...]:
         async with self.transactions() as repository:
             authority = await self.enforcer.load(
                 repository, "admin", token, await repository.policy_version(write=False)
             )
+            if not await repository.knowledge_base_exists(kb_id):
+                raise AuthorizationDenied()
             self.enforcer.require(authority, "acl.read")
             self.enforcer.require(authority, "kb.read", kb_id=kb_id)
             return await repository.all_grants(kb_id)
@@ -297,7 +413,16 @@ class RbacService:
             target = next(
                 ((app, grant) for app, grant in await repository.all_grants(kb_id) if grant.id == grant_id), None
             )
-            if target is None or not await repository.delete_grant(kb_id, grant_id):
+            if target is None:
+                raise RbacConflict()
+            app, grant = target
+            if grant.principal_type is ResourcePrincipalType.ROLE:
+                role = next(
+                    (item.role for item in await repository.roles() if item.role.id == grant.principal_id), None
+                )
+                if role is not None and role.code == "SUPER_ADMIN":
+                    raise AuthorizationDenied()
+            if not await repository.delete_grant(kb_id, grant_id):
                 raise RbacConflict()
             await repository.audit(
                 self._event(
@@ -306,28 +431,33 @@ class RbacService:
                     AuditAction.PERMISSION_CHANGE,
                     AuditResult.SUCCEEDED,
                     kb_id,
-                    AuditSnapshot(enabled=True, resource_grant=target[1], resource_purpose=AccessPurpose(target[0])),
+                    AuditSnapshot(enabled=True, resource_grant=grant, resource_purpose=AccessPurpose(app)),
                     AuditSnapshot(enabled=False),
                 )
             )
 
     async def knowledge_scope(self, application: Application, token: str) -> tuple[tuple[UUID, bool], ...]:
-        authority = await self.capabilities(application, token)
-        result: list[tuple[UUID, bool]] = []
-        for kb_id in sorted({grant.kb_id for grant in authority.snapshot.resource_grants}):
-            try:
-                self.enforcer.require(authority, "kb.read", kb_id=kb_id)
-            except AuthorizationDenied:
-                continue
-            can_manage = False
-            if application == "admin":
+        async with self.transactions() as repository:
+            authority = await self.enforcer.load(
+                repository, application, token, await repository.policy_version(write=False)
+            )
+            if application == "admin" and authority.snapshot.is_super_admin:
+                return tuple((kb_id, True) for kb_id in await repository.all_knowledge_base_ids())
+            result: list[tuple[UUID, bool]] = []
+            for kb_id in sorted({grant.kb_id for grant in authority.snapshot.resource_grants}):
                 try:
-                    self.enforcer.require(authority, "kb.manage", kb_id=kb_id)
-                    can_manage = True
+                    self.enforcer.require(authority, "kb.read", kb_id=kb_id)
                 except AuthorizationDenied:
-                    pass
-            result.append((kb_id, can_manage))
-        return tuple(result)
+                    continue
+                can_manage = False
+                if application == "admin":
+                    try:
+                        self.enforcer.require(authority, "kb.manage", kb_id=kb_id)
+                        can_manage = True
+                    except AuthorizationDenied:
+                        pass
+                result.append((kb_id, can_manage))
+            return tuple(result)
 
     async def require(self, application: Application, token: str, permission: str, kb_id: UUID | None = None) -> None:
         """Read-only enforcement seam for subsequent modules; decisions are never bearer credentials."""
@@ -342,6 +472,8 @@ class RbacService:
             authority = await self.enforcer.load(
                 repository, application, token, await repository.policy_version(write=False)
             )
+            if not await repository.knowledge_base_exists(kb_id):
+                raise AuthorizationDenied()
             self.enforcer.require(authority, "kb.read", kb_id=kb_id)
             if application == "admin":
                 try:

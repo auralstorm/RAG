@@ -11,6 +11,7 @@ from app.api.schemas.common import PageResponse, PaginationQuery
 from app.modules.audit.domain.contracts import AuditAction
 from app.modules.iam.api.rbac_schemas import (
     AssignRoles,
+    BatchKnowledgeAccess,
     CapabilityView,
     ConfirmedMutation,
     CreateRole,
@@ -209,6 +210,32 @@ def create_rbac_router(service: RbacService | None, origins: Mapping[Application
         )
         await invoke_mutation(
             lambda access: current_service().put_grant(access, context(request, payload), payload.application, grant),
+            response,
+            request,
+            AuditAction.PERMISSION_CHANGE,
+            kb_id,
+        )
+
+    @router.post("/admin/kb-access/{kb_id}/batch", status_code=204)
+    async def mutate_grants(kb_id: UUID, payload: BatchKnowledgeAccess, request: Request, response: Response) -> None:
+        """Apply all ACL upserts and revocations under one confirmed policy version."""
+        upserts: tuple[tuple[Application, ResourceGrant], ...] = tuple(
+            (
+                item.application,
+                ResourceGrant(
+                    id=uuid4(),
+                    kb_id=kb_id,
+                    principal_type=ResourcePrincipalType(item.principal_type),
+                    principal_id=item.principal_id,
+                    permission=item.permission,
+                ),
+            )
+            for item in payload.upsert
+        )
+        await invoke_mutation(
+            lambda access: current_service().mutate_grants(
+                access, context(request, payload), kb_id, upserts, payload.revoke_ids
+            ),
             response,
             request,
             AuditAction.PERMISSION_CHANGE,

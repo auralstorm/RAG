@@ -30,6 +30,7 @@ export function ConnectedApp({ router }: { readonly router: DataRouter }) {
       session={snapshot.state}
       actions={{
         mode: snapshot.mode,
+        revalidate: () => sessionStore.restore(true),
         ...(snapshot.mode === 'local'
           ? { login: sessionStore.login, logout: sessionStore.logout }
           : {}),

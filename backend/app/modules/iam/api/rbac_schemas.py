@@ -1,9 +1,9 @@
 """Safe RBAC views and explicit, version-bound mutation intents."""
 
-from typing import Literal
+from typing import Literal, Self
 from uuid import UUID
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from app.api.schemas.common import HttpContract
 from app.modules.iam.domain.contracts import PermissionCode, Role
@@ -56,6 +56,31 @@ class AssignRoles(ConfirmedMutation):
 
 class PutGrant(ConfirmedMutation):
     application: Application
-    principal_type: Literal["USER", "ROLE", "ADMIN_USER", "EMPLOYEE"]
+    principal_type: Literal["USER", "ROLE", "ADMIN_USER", "EMPLOYEE", "DEPARTMENT"]
     principal_id: UUID
     permission: KnowledgePermission
+
+
+class BatchGrant(HttpContract):
+    application: Application
+    principal_type: Literal["USER", "ROLE", "ADMIN_USER", "EMPLOYEE", "DEPARTMENT"]
+    principal_id: UUID
+    permission: KnowledgePermission
+
+
+class BatchKnowledgeAccess(ConfirmedMutation):
+    upsert: tuple[BatchGrant, ...] = Field(max_length=20)
+    revoke_ids: tuple[UUID, ...] = Field(max_length=20)
+
+    @model_validator(mode="after")
+    def validate_batch(self) -> Self:
+        upsert_keys = [(item.application, item.principal_type, item.principal_id) for item in self.upsert]
+        if not upsert_keys and not self.revoke_ids:
+            raise ValueError("Knowledge-base access batch cannot be empty")
+        if len(upsert_keys) != len(set(upsert_keys)):
+            raise ValueError("Knowledge-base access batch contains duplicate grants")
+        if len(self.revoke_ids) != len(set(self.revoke_ids)):
+            raise ValueError("Knowledge-base access batch contains duplicate revocations")
+        if any(item.application == "chat" and item.permission is not KnowledgePermission.READ for item in self.upsert):
+            raise ValueError("Chat grants can only have READ permission")
+        return self

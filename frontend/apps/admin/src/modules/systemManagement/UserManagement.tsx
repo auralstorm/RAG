@@ -200,9 +200,10 @@ export function UserManagement() {
   }
 
   function openEdit(user: UserDirectoryEntry) {
+    form.resetFields();
     form.setFieldsValue({
       displayName: user.display_name,
-      gender: user.gender ?? undefined,
+      ...(user.gender ? { gender: user.gender } : {}),
       status: user.status,
       departmentIds: user.departments.map((item) => item.id),
     });

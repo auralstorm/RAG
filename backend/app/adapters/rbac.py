@@ -65,6 +65,25 @@ class PostgresRbacRepository(PostgresAuthRepository):
         )
         return tuple(SubjectBinding.model_validate(row[0]) for row in await cursor.fetchall())
 
+    async def department_ids(self, user_id: UUID) -> frozenset[UUID]:
+        cursor = await self.connection.execute(
+            "SELECT dm.department_id FROM department_memberships dm "
+            "JOIN departments d ON d.id=dm.department_id "
+            "WHERE dm.user_id=%s AND d.status='ACTIVE' AND d.deleted_at IS NULL",
+            (user_id,),
+        )
+        return frozenset(UUID(str(row[0])) for row in await cursor.fetchall())
+
+    async def department_lead_ids(self, user_id: UUID) -> frozenset[UUID]:
+        cursor = await self.connection.execute(
+            "SELECT dm.department_id FROM department_memberships dm "
+            "JOIN departments d ON d.id=dm.department_id "
+            "WHERE dm.user_id=%s AND dm.duty IN ('LEAD','DEPUTY') "
+            "AND d.status='ACTIVE' AND d.deleted_at IS NULL",
+            (user_id,),
+        )
+        return frozenset(UUID(str(row[0])) for row in await cursor.fetchall())
+
     async def grants(
         self,
         application: Application,
@@ -75,9 +94,12 @@ class PostgresRbacRepository(PostgresAuthRepository):
         cursor = await self.connection.execute(
             "SELECT jsonb_build_object('id',g.id,'kb_id',g.kb_id,'principal_type',g.principal_type,'principal_id',g.principal_id,'permission',g.permission) "
             "FROM kb_resource_grants g WHERE purpose=%s AND ((principal_type='USER' AND principal_id=%s) "
-            "OR (principal_type='ROLE' AND principal_id=ANY(%s::uuid[])) OR EXISTS(SELECT 1 FROM subject_bindings b "
+            "OR (principal_type='ROLE' AND principal_id=ANY(%s::uuid[])) "
+            "OR (principal_type='DEPARTMENT' AND principal_id IN (SELECT dm.department_id FROM department_memberships dm "
+            "JOIN departments d ON d.id=dm.department_id WHERE dm.user_id=%s AND d.status='ACTIVE' AND d.deleted_at IS NULL)) "
+            "OR EXISTS(SELECT 1 FROM subject_bindings b "
             "WHERE b.principal_type=g.principal_type AND b.principal_id=g.principal_id AND b.user_id=%s)) ORDER BY g.id",
-            (application, user_id, [item.role.id for item in roles], user_id),
+            (application, user_id, [item.role.id for item in roles], user_id, user_id),
         )
         return tuple(ResourceGrant.model_validate(row[0]) for row in await cursor.fetchall())
 
@@ -92,6 +114,16 @@ class PostgresRbacRepository(PostgresAuthRepository):
             ("chat" if row[1] == "chat" else "admin", ResourceGrant.model_validate(row[0]))
             for row in await cursor.fetchall()
         )
+
+    async def all_knowledge_base_ids(self) -> tuple[UUID, ...]:
+        cursor = await self.connection.execute("SELECT id FROM knowledge_bases WHERE deleted_at IS NULL ORDER BY id")
+        return tuple(UUID(str(row[0])) for row in await cursor.fetchall())
+
+    async def knowledge_base_exists(self, kb_id: UUID) -> bool:
+        cursor = await self.connection.execute(
+            "SELECT 1 FROM knowledge_bases WHERE id=%s AND deleted_at IS NULL", (kb_id,)
+        )
+        return await cursor.fetchone() is not None
 
     async def create_role(self, role: Role, permissions: frozenset[str]) -> None:
         await self.connection.execute(
@@ -124,6 +156,13 @@ class PostgresRbacRepository(PostgresAuthRepository):
         )
         row = await cursor.fetchone()
         return User.model_validate(row[0]) if row else None
+
+    async def department_is_active(self, department_id: UUID) -> bool:
+        cursor = await self.connection.execute(
+            "SELECT 1 FROM departments WHERE id=%s AND status='ACTIVE' AND deleted_at IS NULL",
+            (department_id,),
+        )
+        return await cursor.fetchone() is not None
 
     async def list_user_directory(
         self, *, offset: int, limit: int, search: str | None, status: UserStatus | None
