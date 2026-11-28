@@ -253,6 +253,29 @@ it('uploads original bytes with a Unicode-safe file name and fresh CSRF', async 
   expect(headers.get('Content-Type')).toBe('text/markdown');
 });
 
+it('uploads a new document version with an expected-version precondition', async () => {
+  const fetcher = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(json({ csrf_token: 'e'.repeat(64) }))
+    .mockResolvedValueOnce(json({ item: document, duplicate: false }, 201));
+  const client = createApiClient('https://api.example/backend/', fetcher);
+  const file = new File(['# updated guide'], '员工手册.md', {
+    type: 'text/markdown',
+  });
+
+  await expect(
+    client.documents.uploadVersion(kb.id, document.document.id, 1, file),
+  ).resolves.toEqual({ item: document, duplicate: false });
+
+  expect(fetcher.mock.calls[1]?.[0]?.toString()).toContain(
+    `/backend/api/v1/admin/knowledge-bases/${kb.id}/documents/${document.document.id}/versions`,
+  );
+  expect(fetcher.mock.calls[1]?.[1]?.body).toBe(file);
+  const headers = new Headers(fetcher.mock.calls[1]?.[1]?.headers);
+  expect(headers.get('X-Expected-Document-Version')).toBe('1');
+  expect(headers.get('X-CSRF-Token')).toBe('e'.repeat(64));
+});
+
 it('rejects invalid document version timestamps before rendering them', async () => {
   const fetcher = vi.fn<typeof fetch>();
   const client = createApiClient('https://api.example/backend/', fetcher);

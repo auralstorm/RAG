@@ -257,6 +257,51 @@ function KnowledgeDocumentList({
     [knowledgeBaseId, load, message],
   );
 
+  const versionCustomRequest = useCallback(
+    (
+      record: DocumentAdminView,
+      options: Parameters<NonNullable<UploadProps['customRequest']>>[0],
+    ) => {
+      const file = options.file;
+      if (!(file instanceof File)) {
+        options.onError?.(new Error('请选择有效文件'));
+        return;
+      }
+      const controller = new AbortController();
+      uploadControllers.current.add(controller);
+      void businessClient.documents
+        .uploadVersion(
+          knowledgeBaseId,
+          record.document.id,
+          record.document.current_version,
+          file,
+          controller.signal,
+        )
+        .then((result) => {
+          if (controller.signal.aborted) return;
+          options.onSuccess?.(result);
+          message.success(
+            result.duplicate
+              ? '该内容已是当前版本'
+              : '新版本已上传，待处理任务已创建',
+          );
+          setPageState({ knowledgeBaseId, page: currentPage });
+          setRefreshing(true);
+          load(currentPage);
+        })
+        .catch((error: unknown) => {
+          if (!controller.signal.aborted) {
+            options.onError?.(
+              error instanceof Error ? error : new Error('新版本上传失败'),
+            );
+          }
+        })
+        .finally(() => uploadControllers.current.delete(controller));
+      return { abort: () => controller.abort() };
+    },
+    [currentPage, knowledgeBaseId, load, message],
+  );
+
   const columns = useMemo<
     NonNullable<TableProps<DocumentAdminView>['columns']>
   >(
@@ -360,8 +405,27 @@ function KnowledgeDocumentList({
         key: 'updated_at',
         render: (_, record) => formatUtcTimestamp(record.version.updated_at),
       },
+      ...(canUpload
+        ? [
+            {
+              title: '操作',
+              key: 'actions',
+              render: (_: unknown, record: DocumentAdminView) => (
+                <Upload
+                  accept=".md,.markdown,.pdf,.docx"
+                  showUploadList={false}
+                  customRequest={(options) =>
+                    versionCustomRequest(record, options)
+                  }
+                >
+                  <Button icon={<UploadOutlined />}>上传新版本</Button>
+                </Upload>
+              ),
+            },
+          ]
+        : []),
     ],
-    [],
+    [canUpload, versionCustomRequest],
   );
 
   if (loading && items.length === 0)
@@ -414,7 +478,7 @@ function KnowledgeDocumentList({
           loading={loading}
           columns={columns}
           dataSource={items}
-          scroll={{ x: 1000 }}
+          scroll={{ x: canUpload ? 1160 : 1000 }}
           pagination={
             total > PAGE_SIZE
               ? {

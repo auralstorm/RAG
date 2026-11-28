@@ -412,6 +412,7 @@ Key 写入只接受创建/更新，不提供明文读取 API；列表只返回�
 | GET/PUT | `/admin/kb-access/{kb_id}` | 分页读取/设置 KB Grant |
 | DELETE | `/admin/kb-access/{kb_id}/{grant_id}` | 撤销单条 KB Grant |
 | POST | `/admin/knowledge-bases/{kb_id}/documents` | 上传文档 |
+| POST | `/admin/knowledge-bases/{kb_id}/documents/{document_id}/versions` | 上传文档新版本，要求匹配预期 current_version |
 | GET | `/admin/knowledge-bases/{kb_id}/documents` | 文档列表 |
 | GET | `/admin/documents/{document_id}` | 文档详情 |
 | POST | `/admin/documents/{document_id}/reprocess` | 重解析/重切片/重建 |

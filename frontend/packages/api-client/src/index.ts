@@ -1072,9 +1072,22 @@ export function createApiClient(
     kbId: string,
     file: File,
     signal?: AbortSignal,
+    version?: {
+      readonly documentId: string;
+      readonly expectedCurrentVersion: number;
+    },
   ): Promise<DocumentUploadResponse> {
     if (!uuidPattern.test(kbId)) throw new Error('Invalid Knowledge Base ID');
-    const path = `admin/knowledge-bases/${kbId}/documents`;
+    if (
+      version &&
+      (!uuidPattern.test(version.documentId) ||
+        !Number.isSafeInteger(version.expectedCurrentVersion) ||
+        version.expectedCurrentVersion < 1)
+    )
+      throw new Error('Invalid document version reference');
+    const path = version
+      ? `admin/knowledge-bases/${kbId}/documents/${version.documentId}/versions`
+      : `admin/knowledge-bases/${kbId}/documents`;
     const csrf = await adminCsrf(signal);
     // Uploads have a larger bounded deadline than metadata requests. An abort
     // stops receiving the result; it cannot guarantee rollback after server commit.
@@ -1097,6 +1110,13 @@ export function createApiClient(
           // HTTP header values are byte strings; percent encoding keeps Unicode names safe.
           'X-File-Name': encodeURIComponent(file.name),
           'X-CSRF-Token': csrf,
+          ...(version
+            ? {
+                'X-Expected-Document-Version': String(
+                  version.expectedCurrentVersion,
+                ),
+              }
+            : {}),
         },
         body: file,
       });
@@ -1221,6 +1241,18 @@ export function createApiClient(
         signal?: AbortSignal,
       ): Promise<DocumentUploadResponse> {
         return uploadDocumentRequest(kbId, file, signal);
+      },
+      async uploadVersion(
+        kbId: string,
+        documentId: string,
+        expectedCurrentVersion: number,
+        file: File,
+        signal?: AbortSignal,
+      ): Promise<DocumentUploadResponse> {
+        return uploadDocumentRequest(kbId, file, signal, {
+          documentId,
+          expectedCurrentVersion,
+        });
       },
       async getJob(
         kbId: string,

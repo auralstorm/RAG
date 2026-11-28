@@ -6,6 +6,8 @@
 
 此前没有实际 KB/Document/Job/IndexVersion 业务 DTO 或迁移，Search POC 的 Chunk 投影已有 document_id、document_version、kb_id 与 status=PUBLISHED。[知识契约](../../backend/app/modules/documents/domain/contracts.py) 将逻辑文档生命周期与具体版本处理分开；ES 的 PUBLISHED 投影语义保留，不把逻辑 Document 的 ACTIVE 状态直接写成检索发布状态。本轮无业务数据迁移、API 路径改名或外部服务写入。
 
+**实施增量（2026-11-28）：** Admin 可在现有 Document 下上传内容新版本。请求需带 `X-Expected-Document-Version`；服务端在锁定 Document 后核对版本，原件、新版本、IngestionJob 和 Outbox 同事务提交。失败的新版本不会改写旧版本发布状态；此入口不重解析相同原件，也不执行索引发布。
+
 | 原设计字段/语义 | 规范契约与兼容处理 |
 |---|---|
 | Document.version / documents.current_version | Document.current_version 为最新数值版本，可能尚未发布；在线版本从活动索引 Manifest 选择 |

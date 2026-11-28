@@ -19,7 +19,7 @@ import type {
 
 const { businessClient } = vi.hoisted(() => ({
   businessClient: {
-    documents: { list: vi.fn(), upload: vi.fn() },
+    documents: { list: vi.fn(), upload: vi.fn(), uploadVersion: vi.fn() },
   },
 }));
 
@@ -192,6 +192,42 @@ it('uploads a selected file and reloads persisted documents after success', asyn
   );
   expect(
     await screen.findByText('文档已上传，待处理任务已创建'),
+  ).toBeInTheDocument();
+  await waitFor(() =>
+    expect(businessClient.documents.list).toHaveBeenCalledTimes(2),
+  );
+});
+
+it('uploads a replacement as a new version using the current version precondition', async () => {
+  businessClient.documents.uploadVersion.mockResolvedValue({
+    item: document,
+    duplicate: false,
+  });
+  const view = renderWithPermissions(
+    <KnowledgeDocuments knowledgeBaseId={document.document.kb_id} />,
+    MANAGE_PERMISSIONS,
+  );
+  await screen.findByText('员工手册.md');
+  const inputs = view.container.querySelectorAll('input[type="file"]');
+  const input = inputs[1];
+  if (!(input instanceof HTMLInputElement))
+    throw new Error('Version upload input is missing');
+  const file = new File(['# updated guide'], '员工手册-v2.md', {
+    type: 'text/markdown',
+  });
+  fireEvent.change(input, { target: { files: [file] } });
+
+  await waitFor(() =>
+    expect(businessClient.documents.uploadVersion).toHaveBeenCalledWith(
+      document.document.kb_id,
+      document.document.id,
+      document.document.current_version,
+      file,
+      expect.any(AbortSignal),
+    ),
+  );
+  expect(
+    await screen.findByText('新版本已上传，待处理任务已创建'),
   ).toBeInTheDocument();
   await waitFor(() =>
     expect(businessClient.documents.list).toHaveBeenCalledTimes(2),

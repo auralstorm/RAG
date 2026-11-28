@@ -5,12 +5,15 @@ from collections.abc import Generator
 from contextlib import contextmanager
 from typing import BinaryIO
 from urllib.parse import quote
+from uuid import UUID
 
 import pytest
 from app.adapters.postgres import postgres_conninfo
 from app.core import documents as document_core
 from app.core.config import Settings
 from app.modules.documents.infrastructure.postgres import PostgresDocumentRepository
+from app.modules.ingestion.domain.contracts import IngestionFailure
+from app.modules.ingestion.infrastructure.dispatch import IngestionDispatchRepository
 from psycopg import Connection
 from tests.test_rbac_postgres import ORIGIN, RbacFixture
 from tests.test_rbac_postgres import rbac as rbac
@@ -71,6 +74,29 @@ def upload(rbac: RbacFixture, payload: bytes, *, name: str = "guide.md", actor: 
     )
 
 
+def upload_version(
+    rbac: RbacFixture,
+    document_id: str,
+    expected_version: int,
+    payload: bytes,
+    *,
+    name: str = "guide.md",
+    actor: str = "SUPER_ADMIN",
+):
+    return rbac.clients[actor].post(
+        f"{BASE}/{rbac.kb_a}/documents/{document_id}/versions",
+        headers={
+            "Origin": ORIGIN,
+            "X-CSRF-Token": rbac.csrf[actor],
+            "X-File-Name": quote(name, safe=""),
+            "X-Expected-Document-Version": str(expected_version),
+            "Content-Type": "text/markdown",
+            "Content-Length": str(len(payload)),
+        },
+        content=payload,
+    )
+
+
 def test_upload_persists_hash_version_job_and_deduplicates(rbac: RbacFixture, fake_object_store: FakeObject) -> None:
     content = b"# EnterpriseRAG\nUpload contract\n"
     response = upload(rbac, content)
@@ -105,6 +131,94 @@ def test_upload_persists_hash_version_job_and_deduplicates(rbac: RbacFixture, fa
         assert connection.execute("SELECT count(*) FROM documents").fetchone() == (1,)
         assert connection.execute("SELECT count(*) FROM document_versions").fetchone() == (1,)
         assert connection.execute("SELECT count(*) FROM ingestion_jobs").fetchone() == (1,)
+
+
+def test_upload_new_document_version_keeps_previous_version_and_fences_stale_updates(
+    rbac: RbacFixture, fake_object_store: FakeObject
+) -> None:
+    original = b"# EnterpriseRAG\nVersion one\n"
+    created = upload(rbac, original)
+    assert created.status_code == 201, created.text
+    document_id = created.json()["item"]["document"]["id"]
+    with Connection.connect(postgres_conninfo(rbac.auth.settings)) as connection:
+        connection.execute(
+            """UPDATE document_versions
+               SET status='PUBLISHED',parser_name='test-parser',parser_version='1.0',
+                   chunking_config_version='chunk-v1',published_at=clock_timestamp(),
+                   updated_at=clock_timestamp()+interval '1 millisecond'
+               WHERE document_id=%s AND version=1""",
+            (document_id,),
+        )
+        connection.execute(
+            """UPDATE ingestion_jobs
+               SET status='SUCCEEDED',started_at=clock_timestamp(),
+                   finished_at=clock_timestamp()+interval '1 millisecond',
+                   updated_at=clock_timestamp()+interval '2 milliseconds'
+               WHERE document_id=%s AND document_version=1""",
+            (document_id,),
+        )
+        connection.execute(
+            """UPDATE ingestion_dispatch_outbox
+               SET status='PUBLISHED',published_at=clock_timestamp(),updated_at=clock_timestamp()
+               WHERE job_id=(SELECT id FROM ingestion_jobs WHERE document_id=%s AND document_version=1)""",
+            (document_id,),
+        )
+
+    replacement = b"# EnterpriseRAG\nVersion two\n"
+    response = upload_version(rbac, document_id, 1, replacement, name="guide-v2.md")
+    assert response.status_code == 201, response.text
+    item = response.json()["item"]
+    assert item["document"]["id"] == document_id
+    assert item["document"]["current_version"] == 2
+    assert item["document"]["title"] == "guide-v2.md"
+    assert item["version"]["document_version"] == 2
+    assert item["version"]["file_hash"] == hashlib.sha256(replacement).hexdigest()
+    assert item["ingestion_job"]["document_version"] == 2
+    assert item["ingestion_job"]["status"] == "QUEUED"
+    assert len(fake_object_store.objects) == 2
+
+    duplicate = upload_version(rbac, document_id, 2, replacement, name="renamed-v2.md")
+    assert duplicate.status_code == 200, duplicate.text
+    assert duplicate.json()["duplicate"] is True
+    assert duplicate.json()["item"]["version"]["document_version"] == 2
+    assert len(fake_object_store.objects) == 2
+
+    job_id = item["ingestion_job"]["id"]
+    claim = IngestionDispatchRepository(rbac.auth.settings).claim_job(UUID(job_id), 0, lease_seconds=60)
+    assert claim is not None
+    assert (
+        IngestionDispatchRepository(rbac.auth.settings).fail_claim(
+            claim,
+            IngestionFailure(
+                code="SYNTHETIC_VERSION_FAILURE",
+                message="新版本处理失败",
+                retryable=False,
+                outcome_unknown=False,
+            ),
+        )
+        == "FAILED"
+    )
+
+    stale = upload_version(rbac, document_id, 1, b"# Version three\n", name="guide-v3.md")
+    assert stale.status_code == 409
+    assert len(fake_object_store.objects) == 2
+
+    with Connection.connect(postgres_conninfo(rbac.auth.settings)) as connection:
+        assert connection.execute("SELECT current_version FROM documents WHERE id=%s", (document_id,)).fetchone() == (
+            2,
+        )
+        assert connection.execute(
+            "SELECT version,status FROM document_versions WHERE document_id=%s ORDER BY version", (document_id,)
+        ).fetchall() == [(1, "PUBLISHED"), (2, "FAILED")]
+        assert connection.execute(
+            "SELECT document_version,status FROM ingestion_jobs WHERE document_id=%s ORDER BY document_version",
+            (document_id,),
+        ).fetchall() == [(1, "SUCCEEDED"), (2, "FAILED")]
+        assert connection.execute(
+            "SELECT count(*) FROM ingestion_dispatch_outbox WHERE job_id IN "
+            "(SELECT id FROM ingestion_jobs WHERE document_id=%s)",
+            (document_id,),
+        ).fetchone() == (2,)
 
 
 def test_upload_rejects_unsafe_files_and_missing_document_permission(

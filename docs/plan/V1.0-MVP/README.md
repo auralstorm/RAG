@@ -50,7 +50,7 @@
 - [P2-01 Provider 管理](implementation/P2-01.md) 记录供应商 CRUD、当前权限、加密凭据、配置并发保护、软删除与 Admin ProTable 页面；模型调用联动继续由 P2-02 验收。
 - [P2-02 Model Registry 与 Model Gateway Facade](implementation/P2-02.md) 记录模型注册管理与 LiteLLM 适配器的首个增量；Facade 编排及真实供应商调用仍待完成，不关闭 M2。
 - [P2-05 Celery 异步任务框架](implementation/P2-05.md) 记录事务 Outbox、RabbitMQ 发布确认、Worker fencing/租约恢复及任务状态查询；未安装的解析 Handler 仍由 P2-06/P3-01 实现。
-- [P2-06 Ingestion 状态机与任务追踪（增量）](implementation/P2-06.md) 记录 Job 领取/进度/终态失败与文档版本状态的同步、租约 fencing、Admin 进度展示；真实处理器阶段上报、多版本处理、补偿对账和解析仍未完成。
+- [P2-06 Ingestion 状态机与任务追踪（增量）](implementation/P2-06.md) 记录 Job 领取/进度/终态失败、乐观锁版本上传、租约 fencing 和 Admin 进度展示；真实处理器阶段推进、版本发布、补偿对账和解析仍未完成。
 - [Chat 页面与开发回复来源](implementation/chat-ui.md) 记录目录整改、会话交互、开发 mocks 隔离及生产未接入状态；正式登录、RAG 与会话持久化继续按实施计划交付。
 - [Admin Pro 风格框架](implementation/admin-pro-ui.md) 记录保留 Vite 的 ProComponents 布局、现有页面迁移与隔离浏览器验收；后续管理业务按原计划推进。
 

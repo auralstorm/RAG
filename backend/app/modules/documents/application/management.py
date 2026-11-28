@@ -272,6 +272,144 @@ class DocumentService:
         finally:
             temporary_path.unlink(missing_ok=True)
 
+    async def upload_document_version(
+        self,
+        token: str,
+        kb_id: UUID,
+        document_id: UUID,
+        *,
+        expected_current_version: int,
+        title: str,
+        mime_type: str,
+        content_length: int | None,
+        body: DocumentBody,
+        request_id: UUID,
+        trace_id: str,
+        csrf_token: str,
+        ip_address: IPv4Address | IPv6Address | None,
+    ) -> tuple[DocumentRecord, bool]:
+        """Append uploaded bytes as a new immutable version of an existing document."""
+        if expected_current_version < 1:
+            raise DocumentUploadRejected("Expected document version must be positive")
+        try:
+            normalized_title = unquote(title, errors="strict")
+        except UnicodeError as error:
+            raise DocumentUploadRejected("File name encoding is invalid") from error
+        normalized_mime_type = self._validate_metadata(normalized_title, mime_type, content_length)
+        async with self.transactions() as repository:
+            authority = await self._authority(repository, token)
+            self._require_write(authority, kb_id, csrf_token)
+            await self._require_uploadable_knowledge_base(repository, kb_id)
+            current = await repository.document_by_id(kb_id=kb_id, document_id=document_id)
+            if current is None:
+                raise DocumentNotFound()
+            if current.document.current_version != expected_current_version:
+                raise DocumentConflict()
+
+        temporary_path, file_hash, file_size = await self._stage_body(body, content_length)
+        next_version = expected_current_version + 1
+        object_key = f"documents/{kb_id}/{document_id}/{next_version}/{uuid4().hex}"
+        try:
+            await self._store_object(temporary_path, object_key, normalized_mime_type, file_size)
+            duplicate_record: DocumentRecord | None = None
+            record: DocumentRecord | None = None
+            try:
+                async with self.transactions() as repository:
+                    authority = await self._authority(repository, token)
+                    self._require_write(authority, kb_id, csrf_token)
+                    await self._require_uploadable_knowledge_base(repository, kb_id)
+                    current = await repository.document_by_id(kb_id=kb_id, document_id=document_id, lock=True)
+                    if current is None:
+                        raise DocumentNotFound()
+                    if current.document.current_version != expected_current_version:
+                        raise DocumentConflict()
+                    if await repository.has_active_version_hash(kb_id=kb_id, file_hash=file_hash):
+                        if current.version.file_hash == file_hash:
+                            duplicate_record = current
+                        else:
+                            raise DocumentConflict()
+                    else:
+                        now = datetime.now(UTC)
+                        document = current.document.model_copy(
+                            update={"title": normalized_title, "current_version": next_version, "updated_at": now}
+                        )
+                        version = DocumentVersion(
+                            document_version_id=uuid4(),
+                            document_id=document_id,
+                            kb_id=kb_id,
+                            document_version=next_version,
+                            status=DocumentVersionStatus.UPLOADED,
+                            mime_type=normalized_mime_type,
+                            file_size=file_size,
+                            file_hash=file_hash,
+                            pipeline_version=self.pipeline_version,
+                            created_at=now,
+                            updated_at=now,
+                        )
+                        job = IngestionJob(
+                            document_version_id=version.document_version_id,
+                            document_id=document_id,
+                            kb_id=kb_id,
+                            document_version=next_version,
+                            id=uuid4(),
+                            job_type=IngestionJobType.INGEST,
+                            pipeline_version=self.pipeline_version,
+                            terminal_stage=IngestionStage.PARSING,
+                            status=IngestionJobStatus.QUEUED,
+                            stage=IngestionStage.PARSING,
+                            idempotency_key=ingestion_job_key(
+                                DocumentVersionRef.model_validate(
+                                    version.model_dump(include=set(DocumentVersionRef.model_fields))
+                                ),
+                                self.pipeline_version,
+                                IngestionJobType.INGEST,
+                                IngestionStage.PARSING,
+                            ),
+                            requester_subject_id=authority.session.user.id,
+                            trace_id=trace_id,
+                            retry_count=0,
+                            max_retries=self.max_retries,
+                            progress=IngestionProgress(completed_units=0, total_units=None),
+                            failure=None,
+                            created_at=now,
+                            updated_at=now,
+                            started_at=None,
+                            finished_at=None,
+                        )
+                        record = await repository.create_document_version(
+                            document=document,
+                            expected_current_version=expected_current_version,
+                            version=version,
+                            original_bucket=self.bucket,
+                            original_object_key=object_key,
+                            ingestion_job=job,
+                        )
+                        await repository.audit(
+                            security_event(
+                                AuditContext(request_id, trace_id, ip_address),
+                                AuditAction.LIFECYCLE_CHANGE,
+                                AuditResult.SUCCEEDED,
+                                actor_user_id=authority.session.user.id,
+                                roles=tuple(item.role for item in authority.roles),
+                                object_id=document_id,
+                                before=AuditSnapshot(enabled=True),
+                                after=AuditSnapshot(enabled=True),
+                            )
+                        )
+                if duplicate_record is not None:
+                    await self._remove_object(object_key)
+                    return duplicate_record, True
+                if record is None:
+                    raise DocumentUnavailable("Version upload transaction returned no record")
+                return record, False
+            except DocumentUnavailable:
+                raise
+            except Exception:
+                await self._remove_object(object_key)
+                raise
+        finally:
+            temporary_path.unlink(missing_ok=True)
+
     async def _authority(self, repository: DocumentRepository, token: str) -> Authority:
         return await self.enforcer.load(repository, "admin", token, await repository.policy_version(write=False))
 

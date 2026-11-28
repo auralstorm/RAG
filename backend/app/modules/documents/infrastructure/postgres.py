@@ -108,6 +108,35 @@ class PostgresDocumentRepository(PostgresRbacRepository):
             security_scan_status="NOT_CONFIGURED",
         )
 
+    async def document_by_id(self, *, kb_id: UUID, document_id: UUID, lock: bool = False) -> DocumentRecord | None:
+        """Load the latest version and optionally serialize a new-version commit."""
+        cursor = await self.connection.execute(
+            f"""SELECT {DOCUMENT_JSON},{VERSION_JSON},{JOB_JSON}
+                FROM documents d
+                JOIN document_versions v ON v.document_id=d.id AND v.version=d.current_version
+                JOIN ingestion_jobs j ON j.document_version_id=v.id AND j.job_type='INGEST'
+                WHERE d.id=%s AND d.kb_id=%s AND d.deleted_at IS NULL"""
+            + (" FOR UPDATE OF d" if lock else ""),
+            (document_id, kb_id),
+        )
+        row = await cursor.fetchone()
+        if row is None:
+            return None
+        return DocumentRecord(
+            document=Document.model_validate(row[0]),
+            version=DocumentVersion.model_validate(row[1]),
+            ingestion_job=IngestionJob.model_validate(row[2]),
+            security_scan_status="NOT_CONFIGURED",
+        )
+
+    async def has_active_version_hash(self, *, kb_id: UUID, file_hash: str) -> bool:
+        cursor = await self.connection.execute(
+            "SELECT EXISTS(SELECT 1 FROM document_versions WHERE kb_id=%s AND file_hash=%s AND status<>'DELETED')",
+            (kb_id, file_hash),
+        )
+        row = await cursor.fetchone()
+        return bool(row[0]) if row is not None else False
+
     async def ingestion_job(self, *, kb_id: UUID, job_id: UUID) -> IngestionJob | None:
         """Return a task snapshot only through its owning knowledge-base scope."""
         cursor = await self.connection.execute(
@@ -211,6 +240,95 @@ class PostgresDocumentRepository(PostgresRbacRepository):
             )
         except UniqueViolation as error:
             raise DocumentConflict() from error
+        return DocumentRecord(document, version, ingestion_job, "NOT_CONFIGURED")
+
+    async def create_document_version(
+        self,
+        *,
+        document: Document,
+        expected_current_version: int,
+        version: DocumentVersion,
+        original_bucket: str,
+        original_object_key: str,
+        ingestion_job: IngestionJob,
+    ) -> DocumentRecord:
+        """Append one immutable source version and its dispatch intent atomically."""
+        current = await self.document_by_id(kb_id=document.kb_id, document_id=document.id, lock=True)
+        if (
+            current is None
+            or current.document.current_version != expected_current_version
+            or version.document_version != expected_current_version + 1
+            or version.document_id != document.id
+            or version.kb_id != document.kb_id
+            or document.current_version != version.document_version
+            or current.document.status.value != "ACTIVE"
+        ):
+            raise DocumentConflict()
+        await self.connection.execute(
+            "UPDATE documents SET title=%s,current_version=%s,updated_at=%s WHERE id=%s",
+            (document.title, document.current_version, document.updated_at, document.id),
+        )
+        try:
+            await self.connection.execute(
+                "INSERT INTO document_versions(id,document_id,kb_id,version,status,mime_type,file_size,file_hash,pipeline_version,"
+                "parser_name,parser_version,chunking_config_version,original_bucket,original_object_key,created_at,updated_at,published_at) "
+                "VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+                (
+                    version.document_version_id,
+                    version.document_id,
+                    version.kb_id,
+                    version.document_version,
+                    version.status.value,
+                    version.mime_type,
+                    version.file_size,
+                    version.file_hash,
+                    version.pipeline_version,
+                    version.parser_name,
+                    version.parser_version,
+                    version.chunking_config_version,
+                    original_bucket,
+                    original_object_key,
+                    version.created_at,
+                    version.updated_at,
+                    version.published_at,
+                ),
+            )
+        except UniqueViolation as error:
+            raise DocumentConflict() from error
+        await self.connection.execute(
+            "INSERT INTO ingestion_jobs(id,document_version_id,document_id,kb_id,document_version,job_type,pipeline_version,"
+            "terminal_stage,status,stage,idempotency_key,requester_subject_id,trace_id,retry_count,max_retries,"
+            "progress_completed_units,progress_total_units,created_at,updated_at,started_at,finished_at) "
+            "VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+            (
+                ingestion_job.id,
+                ingestion_job.document_version_id,
+                ingestion_job.document_id,
+                ingestion_job.kb_id,
+                ingestion_job.document_version,
+                ingestion_job.job_type.value,
+                ingestion_job.pipeline_version,
+                ingestion_job.terminal_stage.value,
+                ingestion_job.status.value,
+                ingestion_job.stage.value,
+                ingestion_job.idempotency_key,
+                ingestion_job.requester_subject_id,
+                ingestion_job.trace_id,
+                ingestion_job.retry_count,
+                ingestion_job.max_retries,
+                ingestion_job.progress.completed_units,
+                ingestion_job.progress.total_units,
+                ingestion_job.created_at,
+                ingestion_job.updated_at,
+                ingestion_job.started_at,
+                ingestion_job.finished_at,
+            ),
+        )
+        await self.connection.execute(
+            "INSERT INTO ingestion_dispatch_outbox(id,job_id,generation,queue_name,status) "
+            "VALUES(%s,%s,0,'ingestion','PENDING')",
+            (uuid4(), ingestion_job.id),
+        )
         return DocumentRecord(document, version, ingestion_job, "NOT_CONFIGURED")
 
     @staticmethod

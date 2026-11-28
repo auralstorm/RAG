@@ -162,4 +162,63 @@ def create_document_router(service: DocumentService | None, origins: Mapping[App
             response.status_code = 200
         return DocumentUploadResponse(item=view(record), duplicate=duplicate)
 
+    @router.post(
+        "/knowledge-bases/{kb_id}/documents/{document_id}/versions",
+        response_model=DocumentUploadResponse,
+        status_code=201,
+        responses={
+            200: {"model": DocumentUploadResponse, "description": "Current document version has identical content"}
+        },
+        openapi_extra={
+            "requestBody": {
+                "required": True,
+                "content": {
+                    mime_type: {"schema": {"type": "string", "format": "binary"}}
+                    for mime_type in (
+                        "application/octet-stream",
+                        "text/markdown",
+                        "application/pdf",
+                        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                    )
+                },
+            },
+        },
+    )
+    async def upload_document_version(
+        kb_id: UUID,
+        document_id: UUID,
+        request: Request,
+        response: Response,
+        file_name: Annotated[str, Header(alias="X-File-Name", min_length=1, max_length=8192)],
+        expected_current_version: Annotated[int, Header(alias="X-Expected-Document-Version", ge=1)],
+    ) -> DocumentUploadResponse:
+        guard_origin(request, "admin", origins, mutation=True)
+        mime_type = request.headers.get("Content-Type", "").split(";", 1)[0].strip().lower()
+        content_length_header = request.headers.get("Content-Length")
+        try:
+            content_length = int(content_length_header) if content_length_header is not None else None
+        except ValueError:
+            raise HTTPException(400) from None
+        correlated = audit_context(request)
+        record, duplicate = await invoke(
+            lambda: current_service().upload_document_version(
+                access_token(request),
+                kb_id,
+                document_id,
+                expected_current_version=expected_current_version,
+                title=file_name,
+                mime_type=mime_type,
+                content_length=content_length,
+                body=request.stream(),
+                request_id=correlated.request_id,
+                trace_id=correlated.trace_id,
+                csrf_token=request.headers.get("X-CSRF-Token", ""),
+                ip_address=correlated.ip_address,
+            ),
+            response,
+        )
+        if duplicate:
+            response.status_code = 200
+        return DocumentUploadResponse(item=view(record), duplicate=duplicate)
+
     return router
