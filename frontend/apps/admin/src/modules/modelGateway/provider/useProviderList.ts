@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 
 import { businessClient } from '@admin/api/businessClient';
 import { HttpError, type ProviderAdminView } from '@enterprise-rag/api-client';
@@ -12,6 +12,8 @@ export interface ProviderListQuery {
   readonly provider_type?: string;
   readonly status?: RegistryStatus;
 }
+
+type DeniedStatus = 401 | 403;
 
 type ProviderListState =
   | {
@@ -29,28 +31,31 @@ type ProviderListState =
       readonly items: readonly ProviderAdminView[];
       readonly total: number;
       readonly requestId?: string;
-      readonly accessDenied?: 401 | 403;
+      readonly accessDenied?: DeniedStatus;
     };
 
-export function useProviderList(query: ProviderListQuery, refreshKey: number) {
-  const { page, page_size, name, provider_type, status } = query;
-  const key = JSON.stringify([
-    page,
-    page_size,
-    name,
-    provider_type,
-    status,
-    refreshKey,
-  ]);
-  const [snapshot, setSnapshot] = useState<{
-    readonly key: string;
-    readonly state: ProviderListState;
-  }>();
+function deniedStatus(error: unknown): DeniedStatus | undefined {
+  return error instanceof HttpError &&
+    (error.status === 401 || error.status === 403)
+    ? error.status
+    : undefined;
+}
 
-  useEffect(() => {
-    const controller = new AbortController();
-    void businessClient.providers
-      .list(
+/** 按分页与筛选拉取供应商列表；refreshKey 变化触发重取。 */
+export function useProviderList(
+  query: ProviderListQuery,
+  refreshKey: number,
+): ProviderListState {
+  const { page, page_size, name, provider_type, status } = query;
+  const { data, isError, error } = useQuery({
+    queryKey: [
+      'providers',
+      'list',
+      { page, page_size, name, provider_type, status },
+      refreshKey,
+    ],
+    queryFn: ({ signal }) =>
+      businessClient.providers.list(
         {
           page,
           page_size,
@@ -58,41 +63,26 @@ export function useProviderList(query: ProviderListQuery, refreshKey: number) {
           ...(provider_type ? { provider_type } : {}),
           ...(status ? { status } : {}),
         },
-        controller.signal,
-      )
-      .then((result) => {
-        if (!controller.signal.aborted)
-          setSnapshot({
-            key,
-            state: {
-              status: 'ready',
-              items: result.items,
-              total: result.total,
-            },
-          });
-      })
-      .catch((error: unknown) => {
-        if (controller.signal.aborted) return;
-        setSnapshot({
-          key,
-          state: {
-            status: 'error',
-            items: [],
-            total: 0,
-            ...(error instanceof HttpError &&
-            (error.status === 401 || error.status === 403)
-              ? { accessDenied: error.status }
-              : {}),
-            ...(error instanceof HttpError && error.requestId
-              ? { requestId: error.requestId }
-              : {}),
-          },
-        });
-      });
-    return () => controller.abort();
-  }, [page, page_size, name, provider_type, status, key]);
+        signal,
+      ),
+  });
 
-  return snapshot?.key === key
-    ? snapshot.state
-    : { status: 'loading' as const, items: [], total: 0 };
+  if (isError) {
+    const denied = deniedStatus(error);
+    return {
+      status: 'error' as const,
+      items: [],
+      total: 0,
+      ...(denied ? { accessDenied: denied } : {}),
+      ...(error instanceof HttpError && error.requestId
+        ? { requestId: error.requestId }
+        : {}),
+    };
+  }
+
+  if (data) {
+    return { status: 'ready' as const, items: data.items, total: data.total };
+  }
+
+  return { status: 'loading' as const, items: [], total: 0 };
 }

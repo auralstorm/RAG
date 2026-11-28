@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 
 import { businessClient } from '@admin/api/businessClient';
+import { OPTION_STALE_TIME_MS } from '@admin/app/query';
 import {
   HttpError,
   type ModelAdminView,
@@ -23,26 +24,17 @@ export interface ProviderOptionsState {
 
 /** 模型页供应商下拉选项，挂载时拉取一次。 */
 export function useProviderOptions(): ProviderOptionsState {
-  const [providers, setProviders] = useState<readonly ProviderAdminView[]>([]);
-  const [accessDenied, setAccessDenied] = useState<DeniedStatus>();
+  const { data, error } = useQuery({
+    queryKey: ['providers', 'options'],
+    queryFn: ({ signal }) =>
+      businessClient.providers.list({ page: 1, page_size: 100 }, signal),
+    staleTime: OPTION_STALE_TIME_MS,
+  });
 
-  useEffect(() => {
-    const controller = new AbortController();
-    void businessClient.providers
-      .list({ page: 1, page_size: 100 }, controller.signal)
-      .then((result) => {
-        if (controller.signal.aborted) return;
-        setProviders(result.items);
-      })
-      .catch((error: unknown) => {
-        if (!controller.signal.aborted) setAccessDenied(deniedStatus(error));
-      });
-    return () => controller.abort();
-  }, []);
-
-  return accessDenied === undefined
-    ? { providers }
-    : { providers, accessDenied };
+  const denied = deniedStatus(error);
+  return denied === undefined
+    ? { providers: data?.items ?? [] }
+    : { providers: data?.items ?? [], accessDenied: denied };
 }
 
 export interface ModelListState {
@@ -53,60 +45,31 @@ export interface ModelListState {
   readonly accessDenied?: DeniedStatus;
 }
 
-/** 按供应商、分页与刷新键拉取模型列表，旧响应不覆盖新数据。 */
+/** 按供应商、分页与刷新键拉取模型列表；未选供应商时不请求。 */
 export function useModelList(
   providerId: string | undefined,
   page: number,
   refreshKey: number,
 ): ModelListState {
-  const queryKey = providerId
-    ? JSON.stringify([providerId, page, refreshKey])
-    : null;
-  const [snapshot, setSnapshot] = useState<{
-    readonly queryKey: string;
-    readonly items: readonly ModelAdminView[];
-    readonly total: number;
-    readonly error: boolean;
-    readonly accessDenied?: DeniedStatus;
-  }>();
+  const { data, isPending, isError, error } = useQuery({
+    enabled: providerId !== undefined,
+    queryKey: ['models', 'list', providerId, page, refreshKey],
+    queryFn: ({ signal }) => {
+      if (!providerId) throw new Error('Provider ID is required');
+      return businessClient.models.list(
+        providerId,
+        { page, page_size: 20 },
+        signal,
+      );
+    },
+  });
 
-  useEffect(() => {
-    if (!providerId || !queryKey) return;
-    const controller = new AbortController();
-    void businessClient.models
-      .list(providerId, { page, page_size: 20 }, controller.signal)
-      .then((result) => {
-        if (controller.signal.aborted) return;
-        setSnapshot({
-          queryKey,
-          items: result.items,
-          total: result.total,
-          error: false,
-        });
-      })
-      .catch((error: unknown) => {
-        if (controller.signal.aborted) return;
-        const denied = deniedStatus(error);
-        setSnapshot({
-          queryKey,
-          items: [],
-          total: 0,
-          error: denied === undefined,
-          ...(denied === undefined ? {} : { accessDenied: denied }),
-        });
-      });
-    return () => controller.abort();
-  }, [providerId, page, queryKey]);
-
-  const current =
-    queryKey && snapshot?.queryKey === queryKey ? snapshot : undefined;
+  const denied = deniedStatus(error);
   return {
-    items: current?.items ?? [],
-    total: current?.total ?? 0,
-    loading: queryKey !== null && current === undefined,
-    error: current?.error ?? false,
-    ...(current?.accessDenied === undefined
-      ? {}
-      : { accessDenied: current.accessDenied }),
+    items: data?.items ?? [],
+    total: data?.total ?? 0,
+    loading: providerId !== undefined && isPending,
+    error: isError && denied === undefined,
+    ...(denied === undefined ? {} : { accessDenied: denied }),
   };
 }
