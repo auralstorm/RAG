@@ -84,6 +84,18 @@ const employeeRole: RoleView = {
   permission_codes: [],
 };
 
+const superAdminRole: RoleView = {
+  role: {
+    schema_version: '1.0',
+    id: '00000000-0000-4000-8000-000000000009',
+    code: 'SUPER_ADMIN',
+    name: '超级管理员',
+    is_system: true,
+    protected: true,
+  },
+  permission_codes: ['kb.manage'],
+};
+
 const grant: GrantView = {
   application: 'chat',
   grant: {
@@ -93,6 +105,18 @@ const grant: GrantView = {
     principal_type: 'ROLE',
     principal_id: role.role.id,
     permission: 'READ',
+  },
+};
+
+const adminGrant: GrantView = {
+  application: 'admin',
+  grant: {
+    schema_version: '1.0',
+    id: '00000000-0000-4000-8000-000000000010',
+    kb_id: kb.id,
+    principal_type: 'ROLE',
+    principal_id: role.role.id,
+    permission: 'MANAGE',
   },
 };
 
@@ -167,14 +191,18 @@ beforeEach(() => {
       dimensions: 1024,
     },
   ]);
-  businessClient.knowledgeAccess.grants.mockResolvedValue([grant]);
+  businessClient.knowledgeAccess.grants.mockResolvedValue([grant, adminGrant]);
   businessClient.directory.users.mockResolvedValue({
     items: [],
     total: 0,
     page: 1,
     page_size: 100,
   });
-  businessClient.roles.list.mockResolvedValue([role, employeeRole]);
+  businessClient.roles.list.mockResolvedValue([
+    role,
+    employeeRole,
+    superAdminRole,
+  ]);
 });
 
 it('renders only persisted KB metadata and echoes it in the edit drawer', async () => {
@@ -191,7 +219,7 @@ it('renders only persisted KB metadata and echoes it in the edit drawer', async 
   expect(screen.getByLabelText('描述')).toHaveValue('仅供授权用户检索');
 }, 20_000);
 
-it('shows Admin and Chat grants in separate sections without write actions for read-only viewers', async () => {
+it('aggregates Admin and Chat grants by principal and pins the built-in Super Admin row', async () => {
   renderWithSession(<KnowledgeBasePermissions knowledgeBaseId={kb.id} />, [
     'kb.read',
     'acl.read',
@@ -199,12 +227,12 @@ it('shows Admin and Chat grants in separate sections without write actions for r
   ]);
 
   expect(await screen.findByText('知识库管理员')).toBeInTheDocument();
-  expect(screen.getByText('读取')).toBeInTheDocument();
-  expect(screen.getByText('Admin 管理权限')).toBeInTheDocument();
-  expect(screen.getByText('Chat 检索权限')).toBeInTheDocument();
-  expect(
-    screen.queryByRole('button', { name: '撤权' }),
-  ).not.toBeInTheDocument();
+  expect(screen.getByText('可检索')).toBeInTheDocument();
+  expect(screen.getAllByText('管理')).toHaveLength(2);
+  expect(screen.getByText('超级管理员')).toBeInTheDocument();
+  expect(screen.getByText('内置')).toBeInTheDocument();
+  expect(screen.getByText('系统策略')).toBeInTheDocument();
+  expect(screen.getByRole('table')).toBeInTheDocument();
   expect(
     screen.queryByRole('button', { name: '添加授权' }),
   ).not.toBeInTheDocument();
@@ -213,7 +241,7 @@ it('shows Admin and Chat grants in separate sections without write actions for r
   );
 });
 
-it('opens the Chat grant drawer and keeps department/company grants unavailable until backend support exists', async () => {
+it('opens the grant drawer and keeps combined scope unavailable until the batch endpoint exists', async () => {
   businessClient.knowledgeAccess.grants.mockResolvedValue([]);
   renderWithSession(<KnowledgeBasePermissions knowledgeBaseId={kb.id} />, [
     'kb.read',
@@ -222,18 +250,31 @@ it('opens the Chat grant drawer and keeps department/company grants unavailable 
     'role.read',
   ]);
 
-  const addButtons = await screen.findAllByRole('button', { name: '添加授权' });
-  const chatAddButton = addButtons.at(1);
-  expect(chatAddButton).toBeDefined();
-  if (!chatAddButton) return;
-  fireEvent.click(chatAddButton);
+  fireEvent.click(await screen.findByRole('button', { name: '添加授权' }));
 
   expect(await screen.findByRole('dialog')).toBeVisible();
   expect(
-    screen.getByText('Chat 用户需同时拥有有效 Chat 入口和本知识库 READ 授权。'),
-  ).toBeInTheDocument();
-  expect(
-    screen.getByText('部门和全公司授权尚未接入服务端'),
-  ).toBeInTheDocument();
+    screen.getByRole('radio', { name: '两者（事务接口待接入）' }),
+  ).toBeDisabled();
   expect(screen.getByRole('button', { name: '确认授权' })).toBeEnabled();
+});
+
+it('locks the built-in Super Admin scope to Admin management and only opens Chat configuration', async () => {
+  businessClient.knowledgeAccess.grants.mockResolvedValue([]);
+  renderWithSession(<KnowledgeBasePermissions knowledgeBaseId={kb.id} />, [
+    'kb.read',
+    'acl.read',
+    'acl.manage',
+    'role.read',
+  ]);
+
+  fireEvent.click(
+    await screen.findByRole('button', { name: '配置 Chat 检索' }),
+  );
+
+  expect(await screen.findByRole('dialog')).toBeVisible();
+  expect(screen.getByRole('radio', { name: 'Chat 检索' })).toBeInTheDocument();
+  expect(
+    screen.queryByRole('radio', { name: 'Admin 管理' }),
+  ).not.toBeInTheDocument();
 });

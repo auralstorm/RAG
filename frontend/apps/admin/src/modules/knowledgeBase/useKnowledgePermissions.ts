@@ -18,7 +18,7 @@ function deniedStatus(error: unknown): DeniedStatus | undefined {
     : undefined;
 }
 
-/** 知识库 READ 授权的加载、守卫与授权/撤权编排；ACL 授权仍由服务端判定。 */
+/** 知识库 ACL 的加载、守卫与授权/撤权编排；仍由服务端执行最终判定。 */
 export function useKnowledgePermissions(
   knowledgeBaseId: string,
   userSearch: string,
@@ -37,7 +37,6 @@ export function useKnowledgePermissions(
   const [revision, setRevision] = useState(0);
   const [denied, setDenied] = useState<DeniedStatus>();
   const [busy, setBusy] = useState(false);
-  const [application, setApplication] = useState<Application>('admin');
   const pending = useRef(false);
   const active = useRef(false);
   const mutation = useRef<AbortController | null>(null);
@@ -77,24 +76,17 @@ export function useKnowledgePermissions(
   }, []);
 
   const rolesById = new Map(roles.map((item) => [item.role.id, item.role]));
-  const grantedPrincipals = new Set(
-    grants
-      .filter((item) => item.application === application)
-      .map((item) => item.grant)
-      .map((grant) => `${grant.principal_type}:${grant.principal_id}`),
-  );
-  const assignableRoles = roles.filter(
-    (item) => !grantedPrincipals.has(`ROLE:${item.role.id}`),
-  );
-  const assignableUsers = users.filter(
-    (user) => !grantedPrincipals.has(`USER:${user.id}`),
-  );
+  const assignableRoles = roles;
+  const assignableUsers = users;
 
   function refresh() {
     setRevision((value) => value + 1);
   }
 
-  async function submitGrant(values: GrantFormValues): Promise<boolean> {
+  async function submitGrant(
+    application: Application,
+    values: GrantFormValues,
+  ): Promise<boolean> {
     if (pending.current || !canManageAcl || !policyVersion) return false;
     pending.current = true;
     const controller = new AbortController();
@@ -165,8 +157,6 @@ export function useKnowledgePermissions(
     loadState,
     accessDenied,
     busy,
-    application,
-    setApplication,
     canManageAcl,
     assignableRoles,
     assignableUsers,

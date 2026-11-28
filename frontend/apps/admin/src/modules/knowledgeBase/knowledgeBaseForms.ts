@@ -12,6 +12,7 @@ export interface KnowledgeBaseFormValues {
 
 /** 知识库授权抽屉的草稿值，与实际 Grant DTO 分离。 */
 export interface GrantFormValues {
+  readonly scope: 'admin' | 'chat' | 'both';
   readonly principalType: 'USER' | 'ROLE';
   readonly principalId: string;
   readonly permission: GrantView['grant']['permission'];

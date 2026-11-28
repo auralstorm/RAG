@@ -1,7 +1,6 @@
 import {
   Alert,
   Button,
-  Descriptions,
   Drawer,
   Empty,
   Form,
@@ -30,6 +29,17 @@ interface KnowledgeBasePermissionsProps {
   readonly knowledgeBaseId: string;
 }
 
+interface PrincipalRow {
+  readonly key: string;
+  readonly principalType: Grant['principal_type'];
+  readonly principalId: string;
+  readonly name: string;
+  readonly detail: string;
+  readonly builtIn: boolean;
+  readonly adminGrant?: Grant;
+  readonly chatGrant?: Grant;
+}
+
 function principalTypeLabel(type: Grant['principal_type']) {
   const labels: Record<Grant['principal_type'], string> = {
     USER: '用户',
@@ -41,7 +51,68 @@ function principalTypeLabel(type: Grant['principal_type']) {
   return labels[type];
 }
 
-/** Presents Admin management and Chat retrieval ACLs as separate capabilities. */
+/** Combine application-specific ACL grants into one row per principal. */
+function buildPrincipalRows(
+  grants: readonly GrantView[],
+  rolesById: ReadonlyMap<
+    string,
+    { code: string; name: string; protected: boolean }
+  >,
+  usersById: ReadonlyMap<string, { display_name: string; username: string }>,
+): PrincipalRow[] {
+  const rows = new Map<string, PrincipalRow>();
+  const superAdmin = [...rolesById.entries()].find(
+    ([, role]) => role.code === 'SUPER_ADMIN',
+  );
+
+  if (superAdmin) {
+    const [id, role] = superAdmin;
+    rows.set(`ROLE:${id}`, {
+      key: `ROLE:${id}`,
+      principalType: 'ROLE',
+      principalId: id,
+      name: role.name,
+      detail: role.code,
+      builtIn: true,
+    });
+  }
+
+  for (const item of grants) {
+    const grant = item.grant;
+    const key = `${grant.principal_type}:${grant.principal_id}`;
+    const role =
+      grant.principal_type === 'ROLE'
+        ? rolesById.get(grant.principal_id)
+        : undefined;
+    const user =
+      grant.principal_type === 'USER'
+        ? usersById.get(grant.principal_id)
+        : undefined;
+    const current = rows.get(key) ?? {
+      key,
+      principalType: grant.principal_type,
+      principalId: grant.principal_id,
+      name:
+        role?.name ??
+        user?.display_name ??
+        principalTypeLabel(grant.principal_type),
+      detail: role?.code ?? user?.username ?? grant.principal_id,
+      builtIn: false,
+    };
+    rows.set(key, {
+      ...current,
+      adminGrant: item.application === 'admin' ? grant : current.adminGrant,
+      chatGrant: item.application === 'chat' ? grant : current.chatGrant,
+    });
+  }
+
+  return [...rows.values()].sort((left, right) => {
+    if (left.builtIn !== right.builtIn) return left.builtIn ? -1 : 1;
+    return left.name.localeCompare(right.name, 'zh-CN');
+  });
+}
+
+/** Manages per-KB Admin and Chat access in a principal-centered matrix. */
 export function KnowledgeBasePermissions({
   knowledgeBaseId,
 }: KnowledgeBasePermissionsProps) {
@@ -49,24 +120,25 @@ export function KnowledgeBasePermissions({
   const userSearch = useDeferredValue(userSearchInput.trim());
   const {
     grants,
+    roles,
+    users,
     loadState,
     accessDenied,
     busy,
-    setApplication,
     canManageAcl,
-    users,
     assignableRoles,
     assignableUsers,
-    rolesById,
     refresh,
     submitGrant,
     revokeGrant,
   } = useKnowledgePermissions(knowledgeBaseId, userSearch);
   const [form] = Form.useForm<GrantFormValues>();
-  const [drawerApplication, setDrawerApplication] = useState<Application>();
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [target, setTarget] = useState<PrincipalRow>();
+  const scope = Form.useWatch('scope', form) as
+    GrantFormValues['scope'] | undefined;
   const principalType = Form.useWatch('principalType', form) as
     PrincipalType | undefined;
-  const selectedApplication = drawerApplication;
 
   if (accessDenied)
     return (
@@ -77,117 +149,184 @@ export function KnowledgeBasePermissions({
       />
     );
 
-  function openDrawer(application: Application) {
-    setApplication(application);
+  const rolesById = new Map(
+    roles.map((item) => [
+      item.role.id,
+      {
+        code: item.role.code,
+        name: item.role.name,
+        protected: item.role.protected,
+      },
+    ]),
+  );
+  const usersById = new Map(
+    users.map((user) => [
+      user.id,
+      { display_name: user.display_name, username: user.username },
+    ]),
+  );
+  const rows = buildPrincipalRows(grants, rolesById, usersById);
+
+  function openDrawer(principal?: PrincipalRow) {
+    if (
+      principal &&
+      principal.principalType !== 'USER' &&
+      principal.principalType !== 'ROLE'
+    )
+      return;
+    const principalType: PrincipalType =
+      principal?.principalType === 'ROLE' ? 'ROLE' : 'USER';
+    setTarget(principal);
     form.resetFields();
-    form.setFieldsValue({ principalType: 'USER', permission: 'READ' });
-    setDrawerApplication(application);
+    form.setFieldsValue({
+      scope: principal?.builtIn ? 'chat' : 'admin',
+      principalType,
+      principalId: principal?.principalId,
+      permission: 'READ',
+    });
+    setDrawerOpen(true);
   }
 
   function closeDrawer() {
     if (busy) return;
-    setDrawerApplication(undefined);
+    setDrawerOpen(false);
+    setTarget(undefined);
     form.resetFields();
   }
 
   async function saveGrant() {
-    if (!selectedApplication) return;
     const values = await form.validateFields();
-    if (await submitGrant(values)) closeDrawer();
+    if (values.scope === 'both') return;
+    const application: Application = values.scope;
+    if (await submitGrant(application, values)) closeDrawer();
   }
 
-  function columns(): TableColumnsType<GrantView> {
-    return [
-      {
-        title: '授权对象',
-        key: 'principal',
-        render: (_value, item) => {
-          const grant = item.grant;
-          const role =
-            grant.principal_type === 'ROLE'
-              ? rolesById.get(grant.principal_id)
-              : undefined;
-          const user =
-            grant.principal_type === 'USER'
-              ? users.find((candidate) => candidate.id === grant.principal_id)
-              : undefined;
+  function revokeCell(grant: Grant | undefined) {
+    if (!grant || !canManageAcl) return null;
+    return (
+      <Popconfirm
+        title="撤销此项授权？"
+        description="其他应用范围内的授权不受影响。"
+        okText="撤销"
+        cancelText="取消"
+        okButtonProps={{ danger: true }}
+        disabled={busy}
+        onConfirm={() => revokeGrant(grant)}
+      >
+        <Button type="link" danger size="small" disabled={busy}>
+          撤销
+        </Button>
+      </Popconfirm>
+    );
+  }
+
+  const columns: TableColumnsType<PrincipalRow> = [
+    {
+      title: '授权对象',
+      key: 'principal',
+      render: (_value, row) => (
+        <Space orientation="vertical" size={2}>
+          <Space size="small">
+            <Typography.Text strong={row.builtIn}>{row.name}</Typography.Text>
+            {row.builtIn ? <Tag color="blue">内置</Tag> : null}
+          </Space>
+          <Typography.Text type="secondary" copyable={!row.builtIn}>
+            {row.detail}
+          </Typography.Text>
+        </Space>
+      ),
+    },
+    {
+      title: '类型',
+      dataIndex: 'principalType',
+      width: 140,
+      render: (_value, row) => principalTypeLabel(row.principalType),
+    },
+    {
+      title: 'Admin 管理',
+      key: 'admin',
+      width: 220,
+      render: (_value, row) => {
+        if (row.builtIn)
           return (
-            <Space orientation="vertical" size={2}>
-              <Typography.Text>
-                {role?.name ??
-                  user?.display_name ??
-                  principalTypeLabel(grant.principal_type)}
-              </Typography.Text>
-              {role ? (
-                <Typography.Text type="secondary">{role.code}</Typography.Text>
-              ) : user ? (
-                <Typography.Text type="secondary">
-                  {user.username}
-                </Typography.Text>
-              ) : (
-                <Typography.Text type="secondary" copyable>
-                  {grant.principal_id}
-                </Typography.Text>
-              )}
+            <Space size="small">
+              <Tag color="orange">管理</Tag>
+              <Typography.Text type="secondary">系统策略</Typography.Text>
             </Space>
           );
-        },
-      },
-      {
-        title: '权限',
-        dataIndex: ['grant', 'permission'],
-        width: 120,
-        render: (_value, item) => (
-          <Tag
-            color={item.grant.permission === 'MANAGE' ? 'orange' : 'processing'}
-          >
-            {item.grant.permission === 'MANAGE' ? '管理' : '读取'}
-          </Tag>
-        ),
-      },
-      {
-        title: '操作',
-        key: 'action',
-        width: 120,
-        render: (_value, item) =>
-          canManageAcl ? (
-            <Popconfirm
-              title="撤销这条知识库授权？"
-              description="撤销后，该授权对象将失去对应范围的知识库访问权。"
-              okText="撤销授权"
-              cancelText="取消"
-              okButtonProps={{ danger: true }}
-              disabled={busy}
-              onConfirm={() => revokeGrant(item.grant)}
+        if (!row.adminGrant)
+          return <Typography.Text type="secondary">—</Typography.Text>;
+        return (
+          <Space size="small">
+            <Tag
+              color={
+                row.adminGrant.permission === 'MANAGE' ? 'orange' : 'processing'
+              }
             >
-              <Button type="link" danger disabled={busy}>
-                撤销
-              </Button>
-            </Popconfirm>
-          ) : null,
+              {row.adminGrant.permission === 'MANAGE' ? '管理' : '读取'}
+            </Tag>
+            {revokeCell(row.adminGrant)}
+          </Space>
+        );
       },
-    ];
-  }
+    },
+    {
+      title: 'Chat 检索',
+      key: 'chat',
+      width: 220,
+      render: (_value, row) =>
+        row.chatGrant ? (
+          <Space size="small">
+            <Tag color="green">可检索</Tag>
+            {revokeCell(row.chatGrant)}
+          </Space>
+        ) : (
+          <Typography.Text type="secondary">—</Typography.Text>
+        ),
+    },
+    {
+      title: '操作',
+      key: 'action',
+      width: 120,
+      render: (_value, row) =>
+        canManageAcl &&
+        (row.principalType === 'USER' || row.principalType === 'ROLE') ? (
+          <Button type="link" disabled={busy} onClick={() => openDrawer(row)}>
+            {row.builtIn ? '配置 Chat 检索' : '添加授权'}
+          </Button>
+        ) : null,
+    },
+  ];
 
-  function grantTable(application: Application) {
-    const items = grants.filter((item) => item.application === application);
-    return (
-      <Table<GrantView>
-        rowKey={(item) => item.grant.id}
-        columns={columns()}
-        dataSource={items}
+  return (
+    <Space orientation="vertical" size="middle" style={{ display: 'flex' }}>
+      <Alert
+        type="info"
+        showIcon
+        title="Admin 管理还需 Admin 入口与对应操作权限；Chat 检索还需有效 Chat 入口。"
+        description="SUPER_ADMIN 为内置系统角色，界面按全库管理策略展示；服务端全库授权规则仍待接入。"
+      />
+      {canManageAcl ? (
+        <Space style={{ display: 'flex', justifyContent: 'flex-end' }}>
+          <Button type="primary" onClick={() => openDrawer()}>
+            添加授权
+          </Button>
+        </Space>
+      ) : null}
+      <Table<PrincipalRow>
+        rowKey="key"
+        columns={columns}
+        dataSource={rows}
         loading={loadState === 'loading'}
-        pagination={{
-          pageSize: 10,
-          showSizeChanger: true,
-          pageSizeOptions: [10, 20, 50],
-        }}
+        pagination={false}
         locale={{
           emptyText: (
             <Empty
               image={Empty.PRESENTED_IMAGE_SIMPLE}
               description={
-                loadState === 'error' ? '授权列表加载失败。' : '暂无授权记录。'
+                loadState === 'error'
+                  ? '授权列表加载失败。'
+                  : '暂无知识库授权。'
               }
             >
               {loadState === 'error' ? (
@@ -197,76 +336,12 @@ export function KnowledgeBasePermissions({
           ),
         }}
       />
-    );
-  }
-
-  return (
-    <Space orientation="vertical" size="large" style={{ display: 'flex' }}>
-      <Descriptions bordered size="small" column={{ xs: 1, md: 2 }}>
-        <Descriptions.Item label="授权范围">仅当前知识库</Descriptions.Item>
-        <Descriptions.Item label="部门继承">默认不继承子部门</Descriptions.Item>
-        <Descriptions.Item label="Chat 检索">
-          READ 授权；用户还需有效 Chat 入口
-        </Descriptions.Item>
-        <Descriptions.Item label="Admin 管理">
-          KB 权限与 Admin 操作权限必须同时满足
-        </Descriptions.Item>
-      </Descriptions>
-
-      <section aria-labelledby="admin-access-heading">
-        <Space
-          align="center"
-          style={{ display: 'flex', justifyContent: 'space-between' }}
-        >
-          <div>
-            <Typography.Title id="admin-access-heading" level={5}>
-              Admin 管理权限
-            </Typography.Title>
-            <Typography.Text type="secondary">
-              控制谁可以在管理端读取或管理此知识库。
-            </Typography.Text>
-          </div>
-          {canManageAcl ? (
-            <Button type="primary" onClick={() => openDrawer('admin')}>
-              添加授权
-            </Button>
-          ) : null}
-        </Space>
-        {grantTable('admin')}
-      </section>
-
-      <section aria-labelledby="chat-access-heading">
-        <Space
-          align="center"
-          style={{ display: 'flex', justifyContent: 'space-between' }}
-        >
-          <div>
-            <Typography.Title id="chat-access-heading" level={5}>
-              Chat 检索权限
-            </Typography.Title>
-            <Typography.Text type="secondary">
-              控制员工在 Chat 中可检索此知识库的范围。
-            </Typography.Text>
-          </div>
-          {canManageAcl ? (
-            <Button type="primary" onClick={() => openDrawer('chat')}>
-              添加授权
-            </Button>
-          ) : null}
-        </Space>
-        {grantTable('chat')}
-      </section>
 
       <Drawer
-        title={
-          selectedApplication === 'admin'
-            ? '添加 Admin 管理授权'
-            : '添加 Chat 检索授权'
-        }
-        open={selectedApplication !== undefined}
+        title={target ? `为${target.name}添加授权` : '添加知识库授权'}
+        open={drawerOpen}
         onClose={closeDrawer}
         size="min(520px, 100vw)"
-        destroyOnHidden
         footer={
           <Space style={{ display: 'flex', justifyContent: 'flex-end' }}>
             <Button onClick={closeDrawer} disabled={busy}>
@@ -276,108 +351,113 @@ export function KnowledgeBasePermissions({
               type="primary"
               onClick={() => void saveGrant()}
               loading={busy}
+              disabled={scope === 'both'}
             >
               确认授权
             </Button>
           </Space>
         }
       >
-        {selectedApplication ? (
-          <Space
-            orientation="vertical"
-            size="middle"
-            style={{ display: 'flex' }}
+        <Space orientation="vertical" size="middle" style={{ display: 'flex' }}>
+          <Form<GrantFormValues>
+            form={form}
+            layout="vertical"
+            initialValues={{
+              scope: 'admin',
+              principalType: 'USER',
+              permission: 'READ',
+            }}
+            preserve={false}
           >
-            <Alert
-              type="info"
-              showIcon
-              title={
-                selectedApplication === 'admin'
-                  ? 'Admin 入口、操作角色和知识库授权分别校验。'
-                  : 'Chat 用户需同时拥有有效 Chat 入口和本知识库 READ 授权。'
-              }
-              description="当前授权仅作用于本知识库；部门授权默认不包含子部门。"
-            />
-            <Form<GrantFormValues>
-              form={form}
-              layout="vertical"
-              initialValues={{ principalType: 'USER', permission: 'READ' }}
-              preserve={false}
+            <Form.Item
+              label="授予范围"
+              name="scope"
+              rules={[{ required: true }]}
             >
+              <Segmented
+                block
+                options={
+                  target?.builtIn
+                    ? [{ label: 'Chat 检索', value: 'chat' }]
+                    : [
+                        { label: 'Admin 管理', value: 'admin' },
+                        { label: 'Chat 检索', value: 'chat' },
+                        {
+                          label: '两者（事务接口待接入）',
+                          value: 'both',
+                          disabled: true,
+                        },
+                      ]
+                }
+              />
+            </Form.Item>
+            <Form.Item
+              label="授权对象类型"
+              name="principalType"
+              rules={[{ required: true }]}
+            >
+              <Segmented
+                block
+                disabled={target !== undefined}
+                options={[
+                  { label: '用户', value: 'USER' },
+                  { label: '角色', value: 'ROLE' },
+                ]}
+                onChange={() => form.setFieldValue('principalId', undefined)}
+              />
+            </Form.Item>
+            <Form.Item
+              label={principalType === 'ROLE' ? '角色' : '用户'}
+              name="principalId"
+              rules={[{ required: true, message: '请选择授权对象。' }]}
+            >
+              <Select
+                aria-label={principalType === 'ROLE' ? '授权角色' : '授权用户'}
+                disabled={target !== undefined || loadState !== 'ready'}
+                loading={loadState === 'loading'}
+                showSearch={
+                  principalType === 'ROLE'
+                    ? { optionFilterProp: 'label' }
+                    : { filterOption: false, onSearch: setUserSearchInput }
+                }
+                placeholder={
+                  principalType === 'ROLE' ? '选择角色' : '搜索有效用户'
+                }
+                options={
+                  principalType === 'ROLE'
+                    ? assignableRoles
+                        .filter(
+                          ({ role }) =>
+                            role.code !== 'SUPER_ADMIN' || target?.builtIn,
+                        )
+                        .map(({ role }) => ({
+                          value: role.id,
+                          label: `${role.name}（${role.code}）`,
+                        }))
+                    : assignableUsers.map((user) => ({
+                        value: user.id,
+                        label: `${user.display_name}（${user.username}）`,
+                      }))
+                }
+              />
+            </Form.Item>
+            {scope === 'admin' ? (
               <Form.Item
-                label="授权对象类型"
-                name="principalType"
+                label="Admin 知识库权限"
+                name="permission"
                 rules={[{ required: true }]}
               >
                 <Segmented
                   block
                   options={[
-                    { label: '用户', value: 'USER' },
-                    { label: '角色', value: 'ROLE' },
-                    { label: '部门', value: 'DEPARTMENT', disabled: true },
-                    ...(selectedApplication === 'chat'
-                      ? [{ label: '全公司', value: 'COMPANY', disabled: true }]
-                      : []),
+                    { label: '读取', value: 'READ' },
+                    { label: '管理（含读取）', value: 'MANAGE' },
                   ]}
-                  onChange={() => form.setFieldValue('principalId', undefined)}
                 />
               </Form.Item>
-              <Form.Item
-                label={principalType === 'ROLE' ? '角色' : '用户'}
-                name="principalId"
-                rules={[{ required: true, message: '请选择授权对象。' }]}
-              >
-                <Select
-                  aria-label={
-                    principalType === 'ROLE' ? '授权角色' : '授权用户'
-                  }
-                  showSearch={
-                    principalType === 'ROLE'
-                      ? { optionFilterProp: 'label' }
-                      : { filterOption: false, onSearch: setUserSearchInput }
-                  }
-                  loading={loadState === 'loading'}
-                  disabled={loadState !== 'ready'}
-                  placeholder={
-                    principalType === 'ROLE' ? '选择角色' : '搜索并选择有效用户'
-                  }
-                  options={
-                    principalType === 'ROLE'
-                      ? assignableRoles.map(({ role }) => ({
-                          value: role.id,
-                          label: `${role.name}（${role.code}）`,
-                        }))
-                      : assignableUsers.map((user) => ({
-                          value: user.id,
-                          label: `${user.display_name}（${user.username}）`,
-                        }))
-                  }
-                />
-              </Form.Item>
-              {selectedApplication === 'admin' ? (
-                <Form.Item
-                  label="知识库权限"
-                  name="permission"
-                  rules={[{ required: true }]}
-                >
-                  <Segmented
-                    block
-                    options={[
-                      { label: '读取', value: 'READ' },
-                      { label: '管理（含读取）', value: 'MANAGE' },
-                    ]}
-                  />
-                </Form.Item>
-              ) : null}
-            </Form>
-            <Alert
-              type="warning"
-              showIcon
-              title="部门和全公司授权尚未接入服务端"
-              description="当前后端只接受用户、角色及兼容来源身份授权，因此这些范围暂不可配置。全公司共享启用后应作为显式内部授权并记录审计。"
-            />
-          </Space>
-        ) : null}
+            ) : null}
+          </Form>
+        </Space>
       </Drawer>
     </Space>
   );
