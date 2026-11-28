@@ -51,7 +51,7 @@ test('Model management enforces read-only access and supports registry lifecycle
       },
     });
     expect(login.status()).toBe(200);
-    await page.goto('/admin/models');
+    await page.goto('/model-gateway/models');
 
     const [sessionResponse, authorizationResponse] = await Promise.all([
       page.request.get('/backend/api/v1/auth/admin/me'),
@@ -135,9 +135,6 @@ test('Model management enforces read-only access and supports registry lifecycle
     await dialog
       .getByLabel('模型展示名称', { exact: true })
       .fill('合成 Chat 模型');
-    await dialog
-      .getByLabel('Tokenizer 版本', { exact: true })
-      .fill('tokenizer-v1');
     await dialog.getByText('高级配置', { exact: true }).click();
     await dialog.getByLabel('设为平台默认模型', { exact: true }).check();
     const createModelResponse = page.waitForResponse(
@@ -178,7 +175,7 @@ test('Model management enforces read-only access and supports registry lifecycle
       );
       expect(login.status()).toBe(200);
       const reader = await readerContext.newPage();
-      await reader.goto('/admin/models');
+      await reader.goto('/model-gateway/models');
       await expect(
         reader.getByRole('cell', { name: '合成 Chat 模型', exact: true }),
       ).toBeVisible();

@@ -22,7 +22,7 @@ test('Provider management handles CRUD, masked credentials, failures and respons
       },
     });
     expect(login.status()).toBe(200);
-    await page.goto('/admin/providers');
+    await page.goto('/model-gateway/providers');
     await page.getByRole('button', { name: '新建供应商', exact: true }).click();
     const dialog = page.getByRole('dialog');
     await dialog
@@ -79,7 +79,7 @@ test('Provider management handles CRUD, masked credentials, failures and respons
       );
       expect(login.status()).toBe(200);
       const reader = await readerContext.newPage();
-      await reader.goto('/admin/providers');
+      await reader.goto('/model-gateway/providers');
       await expect(
         reader.getByRole('cell', { name: '浏览器合成供应商', exact: true }),
       ).toBeVisible();
