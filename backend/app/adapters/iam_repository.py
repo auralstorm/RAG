@@ -69,7 +69,7 @@ class PostgresAuthRepository(PostgresAuditWriter):
 
     async def current_identity(self, identity_id: UUID) -> CurrentIdentity | None:
         cursor = await self.connection.execute(
-            "SELECT jsonb_build_object('id', u.id, 'display_name', u.display_name, 'status', u.status, "
+            "SELECT jsonb_build_object('id', u.id, 'display_name', u.display_name, 'gender', u.gender, 'status', u.status, "
             "'created_at', u.created_at, 'updated_at', u.updated_at), "
             "jsonb_build_object('id', i.id, 'user_id', i.user_id, 'provider_key', i.provider_key, "
             "'issuer', i.issuer, 'subject', i.subject, 'status', i.status) "

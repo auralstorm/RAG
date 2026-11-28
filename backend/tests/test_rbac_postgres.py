@@ -12,12 +12,14 @@ import pytest
 from app.adapters.postgres import postgres_conninfo
 from app.core.authentication import create_iam_services
 from app.main import create_app
+from app.modules.iam.domain.identity_providers import PLATFORM_ISSUER, PLATFORM_PROVIDER_KEY
 from app.modules.iam.domain.rbac import PERMISSION_CODES, SYSTEM_ROLE_PERMISSIONS, AuthorizationDenied, RbacConflict
 from app.modules.iam.infrastructure.local_identity import LOCAL_ISSUER, password_hash, read_private_config
+from argon2 import PasswordHasher
 from fastapi.testclient import TestClient
 from psycopg import Connection
 from psycopg.errors import CheckViolation, ForeignKeyViolation
-from tests.test_auth_postgres import AuthFixture
+from tests.test_auth_postgres import ORIGINS, AuthFixture
 from tests.test_auth_postgres import auth as auth
 from tests.test_auth_postgres import postgres_settings as postgres_settings
 
@@ -187,6 +189,204 @@ def test_current_fixed_matrix_and_negative_management_api(rbac: RbacFixture) -> 
         assert "secret-role-name" not in denied.text
 
 
+def test_directory_admin_workflow_persists_chat_only_users_and_department_tree(rbac: RbacFixture) -> None:
+    department_response = rbac.mutate(
+        "POST",
+        "/api/v1/admin/departments",
+        {"name": "人力资源部", "description": "员工服务", "status": "ACTIVE"},
+    )
+    assert department_response.status_code == 201, department_response.text
+    department = department_response.json()
+    assert department["name"] == "人力资源部"
+    assert department["children"] == []
+
+    create_response = rbac.mutate(
+        "POST",
+        "/api/v1/admin/users",
+        {
+            "username": "new.employee",
+            "display_name": "新员工",
+            "gender": "undisclosed",
+            "status": "ACTIVE",
+            "department_ids": [department["id"]],
+        },
+    )
+    assert create_response.status_code == 201, create_response.text
+    assert create_response.headers["cache-control"] == "no-store"
+    created = create_response.json()
+    initial_password = created["initial_password"]
+    user_id = created["user"]["id"]
+    assert len(initial_password) >= 20
+    assert created["user"]["applications"] == ["chat"]
+    assert created["user"]["role_ids"] == []
+    assert created["user"]["gender"] == "undisclosed"
+    assert created["user"]["departments"] == [{"schema_version": "1.0", "id": department["id"], "name": "人力资源部"}]
+
+    listed = rbac.admin.get("/api/v1/admin/users?page=1&page_size=20&search=new.employee")
+    assert listed.status_code == 200, listed.text
+    assert listed.headers["cache-control"] == "no-store"
+    assert listed.json()["total"] == 1
+    assert listed.json()["items"][0]["id"] == user_id
+    assert "initial_password" not in listed.text
+
+    role_assignment = rbac.mutate(
+        "PUT",
+        f"/api/v1/admin/users/{user_id}/roles",
+        {"role_ids": [str(rbac.roles["KB_ADMIN"])]},
+    )
+    assert role_assignment.status_code == 204, role_assignment.text
+    role_only = rbac.admin.get("/api/v1/admin/users?page=1&page_size=20&search=new.employee").json()["items"][0]
+    assert role_only["role_names"] == ["知识库管理员"]
+    assert role_only["applications"] == ["chat"]
+
+    local_config_path = rbac.auth.settings.local_identity_config_ref
+    assert local_config_path is not None
+    local_config = read_private_config(local_config_path)
+    assert local_config.signing_key is not None
+    assert local_config.pseudonymization_key is not None
+    platform_config_path = local_config_path.with_name("platform-directory-test.json")
+    platform_config_path.write_text(
+        json.dumps(
+            {
+                "signing_key": local_config.signing_key.get_secret_value(),
+                "pseudonymization_key": local_config.pseudonymization_key.get_secret_value(),
+            }
+        )
+    )
+    platform_config_path.chmod(0o600)
+    platform_settings = rbac.auth.settings.model_copy(
+        update={"local_identity_config_ref": None, "auth_platform_config_ref": platform_config_path}
+    )
+    platform_admin_identity = uuid4()
+    with Connection.connect(postgres_conninfo(rbac.auth.settings)) as connection:
+        connection.execute(
+            "INSERT INTO identities(id,user_id,provider_key,issuer,subject,status) VALUES(%s,%s,%s,%s,%s,'ACTIVE')",
+            (platform_admin_identity, rbac.auth.user_id, PLATFORM_PROVIDER_KEY, PLATFORM_ISSUER, str(uuid4())),
+        )
+        connection.execute(
+            "INSERT INTO platform_password_credentials(identity_id,username,password_hash) VALUES(%s,'fixture',%s)",
+            (platform_admin_identity, PasswordHasher().hash(PASSWORD)),
+        )
+        connection.execute(
+            "INSERT INTO identity_applications(identity_id,application) VALUES(%s,'admin'),(%s,'chat')",
+            (platform_admin_identity, platform_admin_identity),
+        )
+    with TestClient(create_app(platform_settings)) as platform_client:
+        employee_login = platform_client.post(
+            "/api/v1/auth/chat/login",
+            headers={"Origin": ORIGINS["chat"]},
+            json={"username": "new.employee", "password": initial_password},
+        )
+        assert employee_login.status_code == 200, employee_login.text
+        assert employee_login.json()["user"]["id"] == user_id
+        admin_login_without_application = platform_client.post(
+            "/api/v1/auth/admin/login",
+            headers={"Origin": ORIGINS["admin"]},
+            json={"username": "new.employee", "password": initial_password},
+        )
+        assert admin_login_without_application.status_code == 401
+
+        application_access = rbac.mutate(
+            "PUT",
+            f"/api/v1/admin/users/{user_id}/applications",
+            {"applications": ["chat", "admin"]},
+        )
+        assert application_access.status_code == 204, application_access.text
+        access_only = rbac.admin.get("/api/v1/admin/users?page=1&page_size=20&search=new.employee").json()["items"][0]
+        assert access_only["applications"] == ["admin", "chat"]
+        assert access_only["role_names"] == ["知识库管理员"]
+        assert (
+            platform_client.post(
+                "/api/v1/auth/admin/login",
+                headers={"Origin": ORIGINS["admin"]},
+                json={"username": "new.employee", "password": initial_password},
+            ).status_code
+            == 200
+        )
+        assert platform_client.get("/api/v1/authorization/admin/me").json()["permission_codes"] == [
+            "dashboard.read",
+            "document.read",
+            "kb.read",
+        ]
+
+    with Connection.connect(postgres_conninfo(rbac.auth.settings)) as connection:
+        credential = connection.execute(
+            "SELECT c.password_hash, c.username FROM platform_password_credentials c "
+            "JOIN identities i ON i.id=c.identity_id WHERE i.user_id=%s",
+            (user_id,),
+        ).fetchone()
+        assert credential is not None
+        assert credential[1] == "new.employee"
+        assert PasswordHasher().verify(str(credential[0]), initial_password)
+        applications = connection.execute(
+            "SELECT application FROM identity_applications a JOIN identities i ON i.id=a.identity_id "
+            "WHERE i.user_id=%s ORDER BY application",
+            (user_id,),
+        ).fetchall()
+        assert [row[0] for row in applications] == ["admin", "chat"]
+        audit_rows = connection.execute(
+            "SELECT COALESCE(before_snapshot::text,'') || COALESCE(after_snapshot::text,'') "
+            "FROM audit_events WHERE object_id=%s",
+            (user_id,),
+        ).fetchall()
+        assert audit_rows
+        assert all(initial_password not in str(row[0]) for row in audit_rows)
+
+    assigned = rbac.mutate(
+        "PATCH",
+        f"/api/v1/admin/departments/{department['id']}",
+        {
+            "name": "人力资源部",
+            "description": "员工服务",
+            "status": "ACTIVE",
+            "leader_ids": [user_id],
+            "deputy_ids": [],
+        },
+    )
+    assert assigned.status_code == 200, assigned.text
+    assert assigned.json()["leader_ids"] == [user_id]
+    assert assigned.json()["member_count"] == 1
+
+    tree = rbac.admin.get("/api/v1/admin/departments")
+    assert tree.status_code == 200, tree.text
+    assert tree.json()["total"] == 1
+    assert tree.json()["items"][0]["leader_names"] == ["新员工"]
+
+    child_response = rbac.mutate(
+        "POST",
+        "/api/v1/admin/departments",
+        {"name": "员工关系组", "parent_id": department["id"], "status": "ACTIVE"},
+    )
+    assert child_response.status_code == 201, child_response.text
+    child_id = child_response.json()["id"]
+    cycle = rbac.mutate(
+        "PATCH",
+        f"/api/v1/admin/departments/{department['id']}",
+        {
+            "name": "人力资源部",
+            "parent_id": child_id,
+            "description": "员工服务",
+            "status": "ACTIVE",
+            "leader_ids": [user_id],
+            "deputy_ids": [],
+        },
+    )
+    assert cycle.status_code == 409
+
+    disabled = rbac.mutate(
+        "PATCH",
+        f"/api/v1/admin/departments/{department['id']}",
+        {
+            "name": "人力资源部",
+            "description": "员工服务",
+            "status": "DISABLED",
+            "leader_ids": [user_id],
+            "deputy_ids": [],
+        },
+    )
+    assert disabled.status_code == 409
+
+
 def test_unified_enforcer_covers_every_fixed_operation(rbac: RbacFixture) -> None:
     service = create_iam_services(rbac.auth.settings).rbac
     assert service is not None
@@ -269,6 +469,12 @@ def test_fixed_roles_and_last_active_administrator_are_protected(rbac: RbacFixtu
         assert rbac.mutate("DELETE", f"/api/v1/admin/roles/{role_id}", {}).status_code == 409
     response = rbac.mutate("PUT", f"/api/v1/admin/users/{rbac.users['SUPER_ADMIN']}/roles", {"role_ids": []})
     assert response.status_code == 409
+    application_revoke = rbac.mutate(
+        "PUT",
+        f"/api/v1/admin/users/{rbac.users['SUPER_ADMIN']}/applications",
+        {"applications": ["chat"]},
+    )
+    assert application_revoke.status_code == 409
     assert rbac.admin.get("/api/v1/admin/roles").status_code == 200
 
 

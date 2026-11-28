@@ -226,10 +226,35 @@ export interface components {
        */
       readonly credential_present: boolean | null;
       /**
+       * Department Deputy Ids
+       * @default null
+       */
+      readonly department_deputy_ids: readonly string[] | null;
+      /**
+       * Department Ids
+       * @default null
+       */
+      readonly department_ids: readonly string[] | null;
+      /**
+       * Department Leader Ids
+       * @default null
+       */
+      readonly department_leader_ids: readonly string[] | null;
+      /**
+       * Department Name
+       * @default null
+       */
+      readonly department_name: string | null;
+      /**
        * Enabled
        * @default null
        */
       readonly enabled: boolean | null;
+      /**
+       * Parent Department Id
+       * @default null
+       */
+      readonly parent_department_id: string | null;
       /**
        * Permission Ids
        * @default null

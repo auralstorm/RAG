@@ -5,8 +5,10 @@ import {
   SearchOutlined,
 } from '@ant-design/icons';
 import { PageContainer } from '@ant-design/pro-components/layout';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Alert,
+  App as AntdApp,
   Button,
   Drawer,
   Empty,
@@ -17,163 +19,343 @@ import {
   Switch,
   Table,
   Tag,
-  Tooltip,
   Typography,
   type TableColumnsType,
 } from 'antd';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 
-interface DepartmentRow {
-  readonly id: string;
-  readonly name: string;
-  readonly parentName: string | null;
-  readonly leaders: readonly string[];
-  readonly memberCount: number;
-  readonly status: 'active' | 'disabled';
-  readonly children?: readonly DepartmentRow[];
+import { businessClient } from '@admin/api/businessClient';
+import { useSessionState } from '@admin/app/session';
+import type {
+  DepartmentNode,
+  UserDirectoryEntry,
+} from '@enterprise-rag/api-client';
+
+type DepartmentFormValues = {
+  name: string;
+  parentId?: string;
+  leaders: string[];
+  deputyLeaders: string[];
+  status: boolean;
+  description: string;
+};
+
+function flatten(items: readonly DepartmentNode[]): DepartmentNode[] {
+  return items.flatMap((item) => [item, ...flatten(item.children)]);
 }
 
-const DEPARTMENT_COLUMNS: TableColumnsType<DepartmentRow> = [
-  {
-    title: '部门名称',
-    dataIndex: 'name',
-    width: 200,
-    render: (name: string) => (
-      <Space>
-        <ApartmentOutlined aria-hidden="true" />
-        <Typography.Text strong>{name}</Typography.Text>
-      </Space>
-    ),
-  },
-  {
-    title: '上级部门',
-    dataIndex: 'parentName',
-    width: 180,
-    render: (name: string | null) =>
-      name ?? <Typography.Text type="secondary">-</Typography.Text>,
-  },
-  {
-    title: '部门负责人',
-    dataIndex: 'leaders',
-    width: 220,
-    render: (leaders: readonly string[]) =>
-      leaders.length ? (
-        leaders.join('、')
-      ) : (
-        <Typography.Text type="secondary">未指定</Typography.Text>
-      ),
-  },
-  {
-    title: '成员数',
-    dataIndex: 'memberCount',
-    width: 100,
-    align: 'right',
-  },
-  {
-    title: '状态',
-    dataIndex: 'status',
-    width: 100,
-    render: (status: DepartmentRow['status']) =>
-      status === 'active' ? <Tag color="success">启用</Tag> : <Tag>停用</Tag>,
-  },
-  {
-    title: '操作',
-    key: 'actions',
-    width: 120,
-    render: () => (
-      <Button type="link" disabled>
-        编辑
-      </Button>
-    ),
-  },
-];
+function filterTree(
+  items: readonly DepartmentNode[],
+  search: string,
+  status?: DepartmentNode['status'],
+): DepartmentNode[] {
+  return items.flatMap((item) => {
+    const children = filterTree(item.children, search, status);
+    const matches =
+      (!search ||
+        item.name.toLocaleLowerCase().includes(search.toLocaleLowerCase())) &&
+      (!status || item.status === status);
+    return matches || children.length ? [{ ...item, children }] : [];
+  });
+}
 
-/** Department directory UI. Write and query actions remain unavailable until the API exists. */
 export function DepartmentManagement() {
-  const [isCreateOpen, setCreateOpen] = useState(false);
+  const session = useSessionState();
+  const queryClient = useQueryClient();
+  const { message } = AntdApp.useApp();
+  const policyVersion =
+    session.status === 'authenticated'
+      ? session.authorization.policyVersion
+      : undefined;
+  const permissions =
+    session.status === 'authenticated'
+      ? session.authorization.permissionCodes
+      : [];
+  const canManage = permissions.includes('employee.manage');
+  const [searchInput, setSearchInput] = useState('');
+  const [search, setSearch] = useState('');
+  const [status, setStatus] = useState<DepartmentNode['status'] | undefined>();
+  const [editor, setEditor] = useState<DepartmentNode | 'create' | null>(null);
+  const [form] = Form.useForm<DepartmentFormValues>();
+  const departments = useQuery({
+    queryKey: ['directory', 'departments'],
+    queryFn: ({ signal }) => businessClient.directory.departments(signal),
+  });
+  const users = useQuery({
+    queryKey: ['directory', 'active-users-for-departments'],
+    queryFn: ({ signal }) =>
+      businessClient.directory.users(
+        { page: 1, page_size: 100, status: 'ACTIVE' },
+        signal,
+      ),
+  });
+  const mutation = useMutation({
+    mutationFn: (values: DepartmentFormValues) => {
+      const target = editor;
+      if (!policyVersion || !target)
+        throw new Error('当前会话缺少策略版本或编辑目标');
+      const payload = {
+        expected_policy_version: policyVersion,
+        confirm: true as const,
+        name: values.name.trim(),
+        parent_id: values.parentId ?? null,
+        description: values.description ?? '',
+        status: values.status ? ('ACTIVE' as const) : ('DISABLED' as const),
+        leader_ids: values.leaders ?? [],
+        deputy_ids: values.deputyLeaders ?? [],
+      };
+      return target === 'create'
+        ? businessClient.directory.createDepartment(payload)
+        : businessClient.directory.updateDepartment(target.id, payload);
+    },
+    onSuccess: async () => {
+      setEditor(null);
+      await queryClient.invalidateQueries({
+        queryKey: ['directory', 'departments'],
+      });
+      await queryClient.invalidateQueries({ queryKey: ['directory', 'users'] });
+      message.success(editor === 'create' ? '部门创建成功' : '部门资料已更新');
+    },
+    onError: () =>
+      message.error('保存部门失败，请检查上级关系、负责人状态和权限'),
+  });
+
+  const allDepartments = useMemo(
+    () => flatten(departments.data?.items ?? []),
+    [departments.data],
+  );
+  const departmentOptions = allDepartments
+    .filter(
+      (item) =>
+        item.status === 'ACTIVE' &&
+        (editor === 'create' || item.id !== editor?.id),
+    )
+    .map((item) => ({ label: item.name, value: item.id }));
+  const userOptions = (users.data?.items ?? []).map(
+    (user: UserDirectoryEntry) => ({
+      label: `${user.display_name} (${user.username})`,
+      value: user.id,
+    }),
+  );
+  const rows = useMemo(
+    () => filterTree(departments.data?.items ?? [], search, status),
+    [departments.data, search, status],
+  );
+  const parentNames = useMemo(
+    () => new Map(allDepartments.map((item) => [item.id, item.name])),
+    [allDepartments],
+  );
+  const columns: TableColumnsType<DepartmentNode> = [
+    {
+      title: '部门名称',
+      dataIndex: 'name',
+      width: 220,
+      render: (name: string) => (
+        <Space>
+          <ApartmentOutlined aria-hidden="true" />
+          <Typography.Text strong>{name}</Typography.Text>
+        </Space>
+      ),
+    },
+    {
+      title: '上级部门',
+      dataIndex: 'parent_id',
+      width: 180,
+      render: (id: string | null) =>
+        id ? (
+          (parentNames.get(id) ?? '-')
+        ) : (
+          <Typography.Text type="secondary">-</Typography.Text>
+        ),
+    },
+    {
+      title: '部门负责人',
+      dataIndex: 'leader_names',
+      width: 240,
+      render: (names: DepartmentNode['leader_names']) =>
+        names.length ? (
+          names.join('、')
+        ) : (
+          <Typography.Text type="secondary">未指定</Typography.Text>
+        ),
+    },
+    {
+      title: '副负责人',
+      dataIndex: 'deputy_names',
+      width: 220,
+      render: (names: DepartmentNode['deputy_names']) =>
+        names.length ? (
+          names.join('、')
+        ) : (
+          <Typography.Text type="secondary">未指定</Typography.Text>
+        ),
+    },
+    { title: '成员数', dataIndex: 'member_count', width: 100, align: 'right' },
+    {
+      title: '状态',
+      dataIndex: 'status',
+      width: 100,
+      render: (value: DepartmentNode['status']) =>
+        value === 'ACTIVE' ? <Tag color="success">启用</Tag> : <Tag>停用</Tag>,
+    },
+    {
+      title: '操作',
+      key: 'actions',
+      width: 100,
+      render: (_, department) => (
+        <Button
+          type="link"
+          disabled={!canManage}
+          onClick={() => {
+            form.setFieldsValue({
+              name: department.name,
+              parentId: department.parent_id ?? undefined,
+              leaders: [...department.leader_ids],
+              deputyLeaders: [...department.deputy_ids],
+              status: department.status === 'ACTIVE',
+              description: department.description,
+            });
+            setEditor(department);
+          }}
+        >
+          编辑
+        </Button>
+      ),
+    },
+  ];
+
+  function openCreate() {
+    form.resetFields();
+    form.setFieldsValue({
+      status: true,
+      leaders: [],
+      deputyLeaders: [],
+      description: '',
+    });
+    setEditor('create');
+  }
+
+  function submit(values: DepartmentFormValues) {
+    void mutation.mutateAsync(values);
+  }
 
   return (
     <PageContainer
       title="部门管理"
       content="维护部门层级、成员归属和部门负责人。"
     >
-      <Alert
-        showIcon
-        type="info"
-        title="部门目录接口尚未接入"
-        description="目前不能读取或保存部门数据。负责人在部门内设置，支持一人负责多个部门及一个部门设置多位负责人。"
-        style={{ marginBottom: 16 }}
-      />
+      {departments.isError && (
+        <Alert
+          showIcon
+          type="error"
+          title="部门列表加载失败"
+          description="请确认具有部门读取权限，或检查后端服务状态。"
+          style={{ marginBottom: 16 }}
+        />
+      )}
+      {users.isError && (
+        <Alert
+          showIcon
+          type="warning"
+          title="负责人候选列表加载失败"
+          description="负责人和副负责人需要从有效员工中选择，请检查用户读取权限。"
+          style={{ marginBottom: 16 }}
+        />
+      )}
       <Space wrap style={{ marginBottom: 16 }}>
         <Input
           aria-label="搜索部门"
           placeholder="搜索部门名称"
           prefix={<SearchOutlined aria-hidden="true" />}
+          value={searchInput}
           style={{ width: 280 }}
-          disabled
+          onChange={(event) => setSearchInput(event.target.value)}
+          onPressEnter={() => setSearch(searchInput.trim())}
         />
         <Select
           aria-label="部门状态"
           placeholder="全部状态"
+          allowClear
+          value={status}
           style={{ width: 140 }}
           options={[
-            { label: '启用', value: 'active' },
-            { label: '停用', value: 'disabled' },
+            { label: '启用', value: 'ACTIVE' },
+            { label: '停用', value: 'DISABLED' },
           ]}
-          disabled
+          onChange={(value) => setStatus(value)}
         />
-        <Tooltip title="部门目录 API 接入后开放">
-          <Button icon={<ReloadOutlined aria-hidden="true" />} disabled>
-            刷新
-          </Button>
-        </Tooltip>
+        <Button
+          icon={<SearchOutlined aria-hidden="true" />}
+          onClick={() => setSearch(searchInput.trim())}
+        >
+          查询
+        </Button>
+        <Button
+          icon={<ReloadOutlined aria-hidden="true" />}
+          loading={departments.isFetching}
+          onClick={() => void departments.refetch()}
+        >
+          刷新
+        </Button>
         <Button
           type="primary"
           icon={<PlusOutlined aria-hidden="true" />}
-          onClick={() => setCreateOpen(true)}
+          disabled={!canManage}
+          onClick={openCreate}
         >
           新建部门
         </Button>
       </Space>
-      <Table<DepartmentRow>
+      <Table<DepartmentNode>
         rowKey="id"
-        columns={DEPARTMENT_COLUMNS}
-        dataSource={[]}
+        columns={columns}
+        dataSource={rows}
+        loading={departments.isPending}
         expandable={{ childrenColumnName: 'children', indentSize: 24 }}
         pagination={false}
         locale={{
           emptyText: (
             <Empty
               image={Empty.PRESENTED_IMAGE_SIMPLE}
-              description="部门数据服务接入后将在此展示"
+              description={
+                departments.isError ? '无法读取部门数据' : '暂无部门'
+              }
             />
           ),
         }}
-        scroll={{ x: 920 }}
+        scroll={{ x: 1160 }}
       />
       <Drawer
-        title="新建部门"
-        open={isCreateOpen}
-        onClose={() => setCreateOpen(false)}
+        title={editor === 'create' ? '新建部门' : '编辑部门'}
+        open={editor !== null}
+        onClose={() => !mutation.isPending && setEditor(null)}
         destroyOnHidden
-        size={520}
+        size={620}
         footer={
           <Space style={{ display: 'flex', justifyContent: 'flex-end' }}>
-            <Button onClick={() => setCreateOpen(false)}>取消</Button>
-            <Button type="primary" disabled title="部门目录 API 接入后开放保存">
+            <Button
+              onClick={() => setEditor(null)}
+              disabled={mutation.isPending}
+            >
+              取消
+            </Button>
+            <Button
+              type="primary"
+              loading={mutation.isPending}
+              disabled={!canManage || users.isError}
+              onClick={() => void form.submit()}
+            >
               保存
             </Button>
           </Space>
         }
       >
-        <Alert
-          showIcon
-          type="warning"
-          title="暂不可保存"
-          description="部门目录与用户目录接口接入后，才能创建部门并选择现有用户担任负责人。"
-          style={{ marginBottom: 24 }}
-        />
-        <Form layout="vertical" initialValues={{ status: true }}>
+        <Form<DepartmentFormValues>
+          form={form}
+          layout="vertical"
+          initialValues={{ status: true, leaders: [], deputyLeaders: [] }}
+          onFinish={submit}
+        >
           <div
             data-testid="department-create-fields"
             style={{
@@ -185,16 +367,17 @@ export function DepartmentManagement() {
             <Form.Item
               label="部门名称"
               name="name"
-              rules={[{ required: true, message: '请输入部门名称' }]}
+              rules={[
+                { required: true, whitespace: true, message: '请输入部门名称' },
+              ]}
             >
               <Input maxLength={128} placeholder="例如：人力资源部" />
             </Form.Item>
             <Form.Item label="上级部门" name="parentId">
               <Select
-                disabled
                 allowClear
-                placeholder="可选，接口接入后选择"
-                options={[]}
+                placeholder="无上级部门"
+                options={departmentOptions}
               />
             </Form.Item>
             <Form.Item
@@ -204,9 +387,9 @@ export function DepartmentManagement() {
             >
               <Select
                 mode="multiple"
-                disabled
-                placeholder="用户目录接口接入后选择"
-                options={[]}
+                loading={users.isPending}
+                placeholder="选择有效用户"
+                options={userOptions}
               />
             </Form.Item>
             <Form.Item
@@ -216,9 +399,9 @@ export function DepartmentManagement() {
             >
               <Select
                 mode="multiple"
-                disabled
-                placeholder="用户目录接口接入后选择"
-                options={[]}
+                loading={users.isPending}
+                placeholder="选择有效用户"
+                options={userOptions}
               />
             </Form.Item>
             <Form.Item label="状态" name="status" valuePropName="checked">

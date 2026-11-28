@@ -27,6 +27,7 @@ from app.core.provider_registry import create_provider_registry
 from app.modules.audit.api.routes import create_audit_router
 from app.modules.conversations.api.routes import create_conversation_router
 from app.modules.documents.api.routes import create_document_router
+from app.modules.iam.api.directory_routes import create_directory_router
 from app.modules.iam.api.rbac_routes import create_rbac_router
 from app.modules.iam.api.routes import create_auth_router
 from app.modules.knowledge_base.api.routes import create_knowledge_base_router
@@ -121,6 +122,12 @@ def create_app(settings: Settings | None = None, *, telemetry: OpenTelemetry | N
     )
     application.include_router(
         create_rbac_router(rbac, {"chat": configuration.auth_chat_origins, "admin": configuration.auth_admin_origins})
+    )
+    application.include_router(
+        create_directory_router(
+            iam.directory,
+            {"chat": configuration.auth_chat_origins, "admin": configuration.auth_admin_origins},
+        )
     )
     application.include_router(
         create_audit_router(

@@ -25,6 +25,12 @@ class UserStatus(StrEnum):
     DEPARTED = "DEPARTED"
 
 
+class UserGender(StrEnum):
+    MALE = "male"
+    FEMALE = "female"
+    UNDISCLOSED = "undisclosed"
+
+
 class IdentityStatus(StrEnum):
     ACTIVE = "ACTIVE"
     DISABLED = "DISABLED"
@@ -46,6 +52,7 @@ class User(IamContract):
 
     id: UUID
     display_name: str = Field(min_length=1, max_length=128, pattern=r"\S", repr=False)
+    gender: UserGender | None = None
     status: UserStatus
     created_at: UtcTimestamp
     updated_at: UtcTimestamp

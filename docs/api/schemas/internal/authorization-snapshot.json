@@ -210,6 +210,17 @@
           "title": "Display Name",
           "type": "string"
         },
+        "gender": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/UserGender"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "id": {
           "format": "uuid",
           "title": "Id",
@@ -237,6 +248,15 @@
       ],
       "title": "User",
       "type": "object"
+    },
+    "UserGender": {
+      "enum": [
+        "male",
+        "female",
+        "undisclosed"
+      ],
+      "title": "UserGender",
+      "type": "string"
     },
     "UserStatus": {
       "enum": [

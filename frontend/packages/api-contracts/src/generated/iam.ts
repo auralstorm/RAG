@@ -4,6 +4,11 @@ export type webhooks = Record<string, never>;
 export interface components {
   schemas: {
     /**
+     * UserGender
+     * @enum {string}
+     */
+    readonly UserGender: 'male' | 'female' | 'undisclosed';
+    /**
      * UserStatus
      * @enum {string}
      */
@@ -19,6 +24,8 @@ export interface components {
       readonly created_at: components['schemas']['UtcTimestamp'];
       /** Display Name */
       readonly display_name: string;
+      /** @default null */
+      readonly gender: components['schemas']['UserGender'] | null;
       /**
        * Id
        * Format: uuid

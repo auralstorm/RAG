@@ -43,6 +43,11 @@ class AuditSnapshot(VersionedContract):
     application_access: tuple[Literal["chat", "admin"], ...] | None = Field(default=None, max_length=2)
     role_ids: tuple[UUID, ...] | None = Field(default=None, max_length=100)
     permission_ids: tuple[UUID, ...] | None = Field(default=None, max_length=100)
+    department_ids: tuple[UUID, ...] | None = Field(default=None, max_length=100)
+    department_leader_ids: tuple[UUID, ...] | None = Field(default=None, max_length=100)
+    department_deputy_ids: tuple[UUID, ...] | None = Field(default=None, max_length=100)
+    department_name: str | None = Field(default=None, max_length=128)
+    parent_department_id: UUID | None = None
     configuration_id: UUID | None = None
     credential_present: bool | None = Field(default=None, strict=True)
     resource_grant: ResourceGrant | None = None

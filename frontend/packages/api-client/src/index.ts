@@ -24,6 +24,22 @@ export type ConfirmedMutation = ApiComponents['schemas']['ConfirmedMutation'];
 export type CreateRole = ApiComponents['schemas']['CreateRole'];
 export type UpdateRole = ApiComponents['schemas']['UpdateRole'];
 export type AssignRoles = ApiComponents['schemas']['AssignRoles'];
+export type UserDirectoryEntry = ApiComponents['schemas']['UserDirectoryEntry'];
+export type UserDirectoryPage = ApiComponents['schemas']['UserDirectoryPage'];
+export type CreateDirectoryUser =
+  ApiComponents['schemas']['CreateDirectoryUser'];
+export type CreatedDirectoryUser =
+  ApiComponents['schemas']['CreatedDirectoryUser'];
+export type UpdateDirectoryUser =
+  ApiComponents['schemas']['UpdateDirectoryUser'];
+export type UpdateApplications = ApiComponents['schemas']['UpdateApplications'];
+export type DepartmentNode = ApiComponents['schemas']['DepartmentNode'];
+export type DepartmentDirectory =
+  ApiComponents['schemas']['DepartmentDirectory'];
+export type CreateDirectoryDepartment =
+  ApiComponents['schemas']['CreateDirectoryDepartment'];
+export type UpdateDirectoryDepartment =
+  ApiComponents['schemas']['UpdateDirectoryDepartment'];
 export type PutGrant = ApiComponents['schemas']['PutGrant'];
 export type RoleView = ApiComponents['schemas']['RoleView'];
 export type AuditLogView = ApiComponents['schemas']['AuditLogView'];
@@ -110,6 +126,7 @@ export type ApiError = ApiComponents['schemas']['ApiError'];
 export type ApiErrorEnvelope = ApiComponents['schemas']['ApiErrorEnvelope'];
 export type PaginationQuery = CommonComponents['schemas']['PaginationQuery'];
 export type User = IamComponents['schemas']['User'];
+export type UserStatus = IamComponents['schemas']['UserStatus'];
 export type Permission = IamComponents['schemas']['Permission'];
 export type UserRole = IamComponents['schemas']['UserRole'];
 export type RolePermission = IamComponents['schemas']['RolePermission'];
@@ -856,6 +873,104 @@ function isRoleView(value: unknown): value is RoleView {
   );
 }
 
+function isUserDirectoryEntry(value: unknown): value is UserDirectoryEntry {
+  const allowed = [
+    'schema_version',
+    'id',
+    'username',
+    'display_name',
+    'gender',
+    'status',
+    'created_at',
+    'departments',
+    'applications',
+    'role_ids',
+    'role_names',
+  ];
+  return (
+    isRecord(value) &&
+    Object.keys(value).every((key) => allowed.includes(key)) &&
+    value.schema_version === '1.0' &&
+    typeof value.id === 'string' &&
+    uuidPattern.test(value.id) &&
+    typeof value.username === 'string' &&
+    typeof value.display_name === 'string' &&
+    (value.gender === null ||
+      ['male', 'female', 'undisclosed'].includes(String(value.gender))) &&
+    ['ACTIVE', 'DISABLED', 'LOCKED', 'PENDING_DEPARTURE', 'DEPARTED'].includes(
+      String(value.status),
+    ) &&
+    typeof value.created_at === 'string' &&
+    Number.isFinite(Date.parse(value.created_at)) &&
+    Array.isArray(value.departments) &&
+    value.departments.every(
+      (item) =>
+        isRecord(item) &&
+        item.schema_version === '1.0' &&
+        typeof item.id === 'string' &&
+        uuidPattern.test(item.id) &&
+        typeof item.name === 'string',
+    ) &&
+    Array.isArray(value.applications) &&
+    value.applications.every((item) => item === 'chat' || item === 'admin') &&
+    Array.isArray(value.role_ids) &&
+    value.role_ids.every(
+      (item) => typeof item === 'string' && uuidPattern.test(item),
+    ) &&
+    Array.isArray(value.role_names) &&
+    value.role_names.every((item) => typeof item === 'string')
+  );
+}
+
+function isDepartmentNode(value: unknown): value is DepartmentNode {
+  const allowed = [
+    'schema_version',
+    'id',
+    'name',
+    'parent_id',
+    'description',
+    'status',
+    'leader_ids',
+    'deputy_ids',
+    'leader_names',
+    'deputy_names',
+    'member_count',
+    'created_at',
+    'children',
+  ];
+  return (
+    isRecord(value) &&
+    Object.keys(value).every((key) => allowed.includes(key)) &&
+    value.schema_version === '1.0' &&
+    typeof value.id === 'string' &&
+    uuidPattern.test(value.id) &&
+    typeof value.name === 'string' &&
+    (value.parent_id === null ||
+      (typeof value.parent_id === 'string' &&
+        uuidPattern.test(value.parent_id))) &&
+    typeof value.description === 'string' &&
+    (value.status === 'ACTIVE' || value.status === 'DISABLED') &&
+    Number.isSafeInteger(value.member_count) &&
+    Number(value.member_count) >= 0 &&
+    typeof value.created_at === 'string' &&
+    Number.isFinite(Date.parse(value.created_at)) &&
+    Array.isArray(value.leader_ids) &&
+    value.leader_ids.every(
+      (id) => typeof id === 'string' && uuidPattern.test(id),
+    ) &&
+    Array.isArray(value.deputy_ids) &&
+    value.deputy_ids.every(
+      (id) => typeof id === 'string' && uuidPattern.test(id),
+    ) &&
+    Array.isArray(value.leader_names) &&
+    value.leader_names.every((name) => typeof name === 'string') &&
+    Array.isArray(value.deputy_names) &&
+    value.deputy_names.every((name) => typeof name === 'string') &&
+    Array.isArray(value.children) &&
+    value.children.every(isDepartmentNode)
+  );
+}
+
 function pageItems<T>(
   payload: unknown,
   isItem: (item: unknown) => item is T,
@@ -1058,7 +1173,7 @@ export function createApiClient(
   async function rbacMutation(
     method: 'PUT' | 'DELETE',
     path: string,
-    payload: PutGrant | ConfirmedMutation,
+    payload: PutGrant | ConfirmedMutation | AssignRoles,
     signal?: AbortSignal,
   ): Promise<Response> {
     const csrf = await adminCsrf(signal);
@@ -1073,10 +1188,34 @@ export function createApiClient(
     });
   }
 
+  async function directoryMutation(
+    method: 'POST' | 'PATCH' | 'PUT',
+    path: string,
+    payload:
+      | CreateDirectoryUser
+      | UpdateDirectoryUser
+      | UpdateApplications
+      | CreateDirectoryDepartment
+      | UpdateDirectoryDepartment
+      | AssignRoles,
+    signal?: AbortSignal,
+  ): Promise<Response> {
+    const csrf = await adminCsrf(signal);
+    return privateRequest(path, {
+      method,
+      ...(signal ? { signal } : {}),
+      headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf },
+      body: JSON.stringify(payload),
+    });
+  }
+
   function uploadOperationStorageKey(
     kbId: string,
     fileHash: string,
-    version?: { readonly documentId: string; readonly expectedCurrentVersion: number },
+    version?: {
+      readonly documentId: string;
+      readonly expectedCurrentVersion: number;
+    },
   ) {
     return `enterprise-rag:document-upload:${kbId}:${version?.documentId ?? 'new'}:${version?.expectedCurrentVersion ?? 0}:${fileHash}`;
   }
@@ -1142,7 +1281,9 @@ export function createApiClient(
       ? AbortSignal.any([signal, deadline])
       : deadline;
     const fileHash = Array.from(
-      new Uint8Array(await crypto.subtle.digest('SHA-256', await file.arrayBuffer())),
+      new Uint8Array(
+        await crypto.subtle.digest('SHA-256', await file.arrayBuffer()),
+      ),
     )
       .map((byte) => byte.toString(16).padStart(2, '0'))
       .join('');
@@ -1237,7 +1378,9 @@ export function createApiClient(
         return total + Math.min(session.part_size_bytes, file.size - partStart);
       }, 0);
       if (completedBytes > 0)
-        onProgress?.(Math.min(99, Math.floor((completedBytes / file.size) * 100)));
+        onProgress?.(
+          Math.min(99, Math.floor((completedBytes / file.size) * 100)),
+        );
       let nextIndex = 0;
       const worker = async () => {
         while (nextIndex < parts.length) {
@@ -1273,8 +1416,7 @@ export function createApiClient(
                 headers: { 'Content-Type': 'application/octet-stream' },
                 body,
               });
-              if (!response.ok)
-                throw await responseError(response);
+              if (!response.ok) throw await responseError(response);
               const responseEtag = response.headers.get('ETag');
               if (!responseEtag) throw new Error('对象存储未返回分片 ETag');
               etag = responseEtag.trim().replace(/^"|"$/g, '');
@@ -1283,22 +1425,32 @@ export function createApiClient(
               lastError = error;
               if (uploadSignal.aborted) throw error;
               if (attempt < 2)
-                await new Promise((resolve) => setTimeout(resolve, 250 * 2 ** attempt));
+                await new Promise((resolve) =>
+                  setTimeout(resolve, 250 * 2 ** attempt),
+                );
             }
           }
           if (!etag) throw lastError ?? new Error('分片上传失败');
           uploadedParts.push({ part_number: part.part_number, etag });
           completedBytes += body.size;
-          onProgress?.(Math.min(99, Math.floor((completedBytes / file.size) * 100)));
+          onProgress?.(
+            Math.min(99, Math.floor((completedBytes / file.size) * 100)),
+          );
         }
       };
-      await Promise.all(Array.from({ length: Math.min(3, parts.length) }, worker));
+      await Promise.all(
+        Array.from({ length: Math.min(3, parts.length) }, worker),
+      );
 
       completing = true;
       const completePath = `${root}/document-upload-sessions/${session.id}/complete`;
       const result = await postJson<DocumentUploadResponse>(
         completePath,
-        { parts: uploadedParts.sort((left, right) => left.part_number - right.part_number) },
+        {
+          parts: uploadedParts.sort(
+            (left, right) => left.part_number - right.part_number,
+          ),
+        },
         {},
         uploadSignal,
       );
@@ -1321,6 +1473,150 @@ export function createApiClient(
   }
 
   return {
+    directory: {
+      async users(
+        query: {
+          readonly page: number;
+          readonly page_size: number;
+          readonly search?: string;
+          readonly status?: UserDirectoryEntry['status'];
+        },
+        signal?: AbortSignal,
+      ): Promise<UserDirectoryPage> {
+        const parameters = new URLSearchParams({
+          page: String(query.page),
+          page_size: String(query.page_size),
+        });
+        if (query.search) parameters.set('search', query.search);
+        if (query.status) parameters.set('status', query.status);
+        const payload: unknown = await (
+          await privateRequest(
+            `admin/users?${parameters.toString()}`,
+            signal ? { signal } : {},
+          )
+        ).json();
+        if (
+          !isRecord(payload) ||
+          !Array.isArray(payload.items) ||
+          typeof payload.total !== 'number' ||
+          payload.page !== query.page ||
+          payload.page_size !== query.page_size ||
+          !payload.items.every(isUserDirectoryEntry)
+        )
+          throw new Error('Invalid user directory response');
+        return {
+          items: payload.items.filter(isUserDirectoryEntry),
+          total: payload.total,
+          page: query.page,
+          page_size: query.page_size,
+        };
+      },
+      async createUser(
+        payload: CreateDirectoryUser,
+        signal?: AbortSignal,
+      ): Promise<CreatedDirectoryUser> {
+        const body: unknown = await (
+          await directoryMutation('POST', 'admin/users', payload, signal)
+        ).json();
+        if (
+          !isRecord(body) ||
+          !isUserDirectoryEntry(body.user) ||
+          typeof body.initial_password !== 'string' ||
+          body.initial_password.length < 16
+        )
+          throw new Error('Invalid created user response');
+        return { user: body.user, initial_password: body.initial_password };
+      },
+      async updateUser(
+        userId: string,
+        payload: UpdateDirectoryUser,
+        signal?: AbortSignal,
+      ): Promise<UserDirectoryEntry> {
+        if (!uuidPattern.test(userId)) throw new Error('Invalid user ID');
+        const body: unknown = await (
+          await directoryMutation(
+            'PATCH',
+            `admin/users/${userId}`,
+            payload,
+            signal,
+          )
+        ).json();
+        if (!isUserDirectoryEntry(body))
+          throw new Error('Invalid updated user response');
+        return body;
+      },
+      async updateApplications(
+        userId: string,
+        payload: UpdateApplications,
+        signal?: AbortSignal,
+      ): Promise<void> {
+        if (!uuidPattern.test(userId)) throw new Error('Invalid user ID');
+        await directoryMutation(
+          'PUT',
+          `admin/users/${userId}/applications`,
+          payload,
+          signal,
+        );
+      },
+      async assignRoles(
+        userId: string,
+        payload: AssignRoles,
+        signal?: AbortSignal,
+      ): Promise<void> {
+        if (!uuidPattern.test(userId)) throw new Error('Invalid user ID');
+        await directoryMutation(
+          'PUT',
+          `admin/users/${userId}/roles`,
+          payload,
+          signal,
+        );
+      },
+      async departments(signal?: AbortSignal): Promise<DepartmentDirectory> {
+        const payload: unknown = await (
+          await privateRequest('admin/departments', signal ? { signal } : {})
+        ).json();
+        if (
+          !isRecord(payload) ||
+          !Array.isArray(payload.items) ||
+          typeof payload.total !== 'number' ||
+          !payload.items.every(isDepartmentNode)
+        )
+          throw new Error('Invalid department directory response');
+        return {
+          items: payload.items.filter(isDepartmentNode),
+          total: payload.total,
+        };
+      },
+      async createDepartment(
+        payload: CreateDirectoryDepartment,
+        signal?: AbortSignal,
+      ): Promise<DepartmentNode> {
+        const body: unknown = await (
+          await directoryMutation('POST', 'admin/departments', payload, signal)
+        ).json();
+        if (!isDepartmentNode(body))
+          throw new Error('Invalid created department response');
+        return body;
+      },
+      async updateDepartment(
+        id: string,
+        payload: UpdateDirectoryDepartment,
+        signal?: AbortSignal,
+      ): Promise<DepartmentNode> {
+        if (!uuidPattern.test(id)) throw new Error('Invalid department ID');
+        const body: unknown = await (
+          await directoryMutation(
+            'PATCH',
+            `admin/departments/${id}`,
+            payload,
+            signal,
+          )
+        ).json();
+        if (!isDepartmentNode(body))
+          throw new Error('Invalid updated department response');
+        return body;
+      },
+    },
     knowledgeBases: {
       async list(
         query: {
@@ -1443,13 +1739,10 @@ export function createApiClient(
         signal?: AbortSignal,
         onProgress?: DocumentUploadProgress,
       ): Promise<DocumentUploadResponse> {
-        return uploadDocumentRequest(
-          kbId,
-          file,
-          signal,
-          onProgress,
-          { documentId, expectedCurrentVersion },
-        );
+        return uploadDocumentRequest(kbId, file, signal, onProgress, {
+          documentId,
+          expectedCurrentVersion,
+        });
       },
       async getJob(
         kbId: string,

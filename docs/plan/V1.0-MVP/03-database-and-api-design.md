@@ -50,7 +50,7 @@ erDiagram
 
 **物理迁移落实（2026-11-25）：** P1-03 确认实际代码和本地开发库没有存量来源档案表或业务外键，采用 users/identities/subject_bindings、user_roles 及权限/审计基础表；不新建平行的 admin_users/employees/admin_user_roles。规范主体及显式来源 ID 语义保持兼容，唯一/FK、软删除、角色保护与审计追加写入约束以 [0002 迁移](../../../backend/migrations/versions/0002_iam_audit.py) 为准。调查、精确身份索引及回退边界见 [P1-03 实施记录](implementation/P1-03.md)。以下清单继续作为原逻辑设计输入，不代表当前物理 DDL。
 
-**平台账号落实（2026-11-26）：** 正式平台密码凭据独立保存于 `platform_password_credentials`，通过 identity FK 关联 `users/identities`；密码仅存 Argon2id 校验值，用户名不区分大小写唯一。`identity_applications` 独立控制 Chat/Admin 入口，`user_roles` 控制后台操作权限；建号默认授予 Chat，Admin 入口显式授权。实际 DDL 以 [0005 迁移](../../../backend/migrations/versions/0005_platform_password_accounts.py) 为准；Admin 用户管理 UI/API 仍按 P5-04 交付。
+**平台账号落实（2026-11-28）：** 正式平台密码凭据独立保存于 `platform_password_credentials`，通过 identity FK 关联 `users/identities`；密码仅存 Argon2id 校验值，用户名不区分大小写唯一。`identity_applications` 独立控制 Chat/Admin 入口，`user_roles` 控制后台操作权限；建号默认授予 Chat，Admin 入口显式授权。迁移 `0015_user_department_directory` 新增可空性别、`departments` 与 `department_memberships`，用户可多部门、部门可多负责人/副负责人。实际 DDL 以 [0005 迁移](../../../backend/migrations/versions/0005_platform_password_accounts.py) 和 [0015 迁移](../../../backend/migrations/versions/0015_user_department_directory.py) 为准；P5-04 Admin 目录 API 已接入。部门级资源 ACL 和负责人范围授权不在本次实现内。
 
 #### `admin_users`
 - `id UUID PK`
