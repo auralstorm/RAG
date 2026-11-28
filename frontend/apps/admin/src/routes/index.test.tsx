@@ -162,7 +162,7 @@ describe('admin route permissions', () => {
   });
 
   it.each([
-    ['/system-management/users', 'user.read', '用户目录管理接口尚未接入'],
+    ['/system-management/users', 'user.read', '用户目录接口尚未接入'],
     ['/system-management/roles', 'role.read', '角色页面尚未接入管理 API'],
     ['/system-management/departments', 'employee.read', '部门目录接口尚未接入'],
     [
