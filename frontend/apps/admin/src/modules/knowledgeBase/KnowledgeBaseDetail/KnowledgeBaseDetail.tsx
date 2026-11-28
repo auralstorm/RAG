@@ -69,7 +69,7 @@ export function KnowledgeBaseDetail({
           title={detail.httpStatus === 401 ? '登录已过期' : '暂无访问权限'}
           subTitle="知识库可能不存在，或当前账号没有读取权限。"
           extra={
-            <Button onClick={() => navigate('/admin/knowledge-bases')}>
+            <Button onClick={() => navigate('/knowledge-bases')}>
               返回列表
             </Button>
           }
@@ -81,9 +81,7 @@ export function KnowledgeBaseDetail({
         title={detail.httpStatus === 404 ? '知识库不存在' : '知识库读取失败'}
         subTitle="请检查错误通知，或返回列表重新选择知识库。"
         extra={
-          <Button onClick={() => navigate('/admin/knowledge-bases')}>
-            返回列表
-          </Button>
+          <Button onClick={() => navigate('/knowledge-bases')}>返回列表</Button>
         }
       />
     );
@@ -93,7 +91,7 @@ export function KnowledgeBaseDetail({
   const status = formatKnowledgeBaseStatus(knowledgeBase.status);
   return (
     <Space orientation="vertical" size="large" style={{ display: 'flex' }}>
-      <Button type="link" onClick={() => navigate('/admin/knowledge-bases')}>
+      <Button type="link" onClick={() => navigate('/knowledge-bases')}>
         ← 返回知识库列表
       </Button>
       <Space align="center" wrap>

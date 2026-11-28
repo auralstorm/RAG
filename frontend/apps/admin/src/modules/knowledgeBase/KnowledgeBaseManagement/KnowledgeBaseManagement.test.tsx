@@ -101,7 +101,7 @@ function renderWithSession(
   vi.stubGlobal('__REACT_VERSION__', '19.3.1');
   vi.stubGlobal('__VITE_VERSION__', '8.3.6');
   const router = createMemoryRouter([{ path: '*', element }], {
-    initialEntries: ['/admin/knowledge-bases'],
+    initialEntries: ['/knowledge-bases'],
   });
   return render(
     <ConfigProvider>

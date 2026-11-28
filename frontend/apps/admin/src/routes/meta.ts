@@ -39,31 +39,35 @@ export const routes: AppRouteMeta[] = [
     lazy: () => import('@admin/pages/dashboard/DashboardPage'),
   },
   {
-    path: '/admin/knowledge-bases',
+    path: '/knowledge-bases',
     name: '知识库',
     icon: 'read',
     access: 'kb.read',
     lazy: () => import('@admin/pages/knowledgeBase/KnowledgeBasePage'),
   },
   {
-    path: '/admin/knowledge-bases/:knowledgeBaseId',
+    path: '/knowledge-bases/:knowledgeBaseId',
     hideInMenu: true,
     access: 'kb.read',
     lazy: () => import('@admin/pages/knowledgeBase/KnowledgeBaseDetailPage'),
   },
   {
-    path: '/admin',
+    path: '/model-gateway',
     name: '模型网关',
     icon: 'crown',
     routes: [
       {
-        path: '/admin/providers',
+        path: '',
+        redirect: '/model-gateway/providers',
+      },
+      {
+        path: '/model-gateway/providers',
         name: '模型供应商',
         access: 'provider.read',
         lazy: () => import('@admin/pages/providers/ProviderPage'),
       },
       {
-        path: '/admin/models',
+        path: '/model-gateway/models',
         name: '模型管理',
         access: 'model.read',
         lazy: () => import('@admin/pages/models/ModelPage'),

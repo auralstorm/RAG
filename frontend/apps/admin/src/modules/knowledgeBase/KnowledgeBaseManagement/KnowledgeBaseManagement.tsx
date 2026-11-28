@@ -53,7 +53,7 @@ export function KnowledgeBaseManagement() {
           <Button
             type="link"
             style={{ padding: 0, height: 'auto', fontWeight: 600 }}
-            onClick={() => navigate(`/admin/knowledge-bases/${record.id}`)}
+            onClick={() => navigate(`/knowledge-bases/${record.id}`)}
           >
             {record.name}
           </Button>
@@ -118,7 +118,7 @@ export function KnowledgeBaseManagement() {
             <Button
               type="link"
               disabled={busy}
-              onClick={() => navigate(`/admin/knowledge-bases/${record.id}`)}
+              onClick={() => navigate(`/knowledge-bases/${record.id}`)}
             >
               详情
             </Button>

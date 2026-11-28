@@ -7,28 +7,28 @@ import type { AppRouteMeta } from './meta';
 const routes: AppRouteMeta[] = [
   { path: '/dashboard', name: '仪表盘', access: 'dashboard.read' },
   {
-    path: '/admin',
+    path: '/model-gateway',
     name: '模型网关',
     routes: [
       {
-        path: '/admin/providers',
+        path: '/model-gateway/providers',
         name: '模型供应商',
         access: 'provider.read',
       },
       {
-        path: '/admin/models',
+        path: '/model-gateway/models',
         name: '模型管理',
         access: 'model.read',
       },
     ],
   },
   {
-    path: '/admin/knowledge-bases/:knowledgeBaseId',
+    path: '/knowledge-bases/:knowledgeBaseId',
     access: 'kb.read',
     hideInMenu: true,
   },
   {
-    path: '/admin/knowledge-bases',
+    path: '/knowledge-bases',
     name: '知识库',
     icon: 'read',
     access: 'kb.read',
@@ -50,24 +50,24 @@ describe('buildMenuData', () => {
     ).toEqual([
       { path: '/dashboard', name: '仪表盘', icon: undefined },
       {
-        path: '/admin',
+        path: '/model-gateway',
         name: '模型网关',
         icon: undefined,
         children: [
           {
-            path: '/admin/providers',
+            path: '/model-gateway/providers',
             name: '模型供应商',
             icon: undefined,
           },
           {
-            path: '/admin/models',
+            path: '/model-gateway/models',
             name: '模型管理',
             icon: undefined,
           },
         ],
       },
       {
-        path: '/admin/knowledge-bases',
+        path: '/knowledge-bases',
         name: '知识库',
         icon: resolveIcon('read'),
       },

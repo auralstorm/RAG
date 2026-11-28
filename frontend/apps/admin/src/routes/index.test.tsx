@@ -108,7 +108,7 @@ describe('admin route permissions', () => {
     vi.stubGlobal('__REACT_VERSION__', '19.3.1');
     vi.stubGlobal('__VITE_VERSION__', '8.3.6');
     const router = createMemoryRouter(createAdminRoutes(), {
-      initialEntries: ['/admin/models'],
+      initialEntries: ['/model-gateway/models'],
     });
     render(
       <App
@@ -137,7 +137,7 @@ describe('admin route permissions', () => {
     vi.stubGlobal('__REACT_VERSION__', '19.3.1');
     vi.stubGlobal('__VITE_VERSION__', '8.3.6');
     const router = createMemoryRouter(createAdminRoutes(), {
-      initialEntries: ['/admin/knowledge-bases'],
+      initialEntries: ['/knowledge-bases'],
     });
     render(
       <App
