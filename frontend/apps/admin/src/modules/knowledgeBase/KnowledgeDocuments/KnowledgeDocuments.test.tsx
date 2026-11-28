@@ -329,9 +329,7 @@ it('aborts uploads and hides documents immediately after permissions are revoked
   expect(businessClient.documents.list).toHaveBeenCalledTimes(1);
 });
 
-// TODO: 终态 FAILED 在 Panel 未渲染展示（挂载即终态同样不显示），根因待组件层定位；
-// 轮询已移除，本用例不再覆盖定时轮询回流。
-it.skip('shows terminal failure details with retry count and progress', async () => {
+it('shows terminal failure details with retry count and progress', async () => {
   const completed: DocumentAdminView = {
     ...document,
     version: { ...document.version, status: 'FAILED' },
@@ -361,10 +359,7 @@ it.skip('shows terminal failure details with retry count and progress', async ()
     ['kb.read', 'document.read'],
   );
 
-  expect(
-    await screen.findByText('处理失败', {}, { timeout: 5_000 }),
-  ).toBeInTheDocument();
-  expect(screen.getAllByText('处理失败')).toHaveLength(2);
+  expect(await screen.findAllByText('处理失败')).toHaveLength(2);
   expect(screen.getByText('已重试 2/3 次')).toBeInTheDocument();
   expect(screen.getByText('已处理 4/10')).toBeInTheDocument();
   expect(screen.getByText('无法读取文档内容')).toBeInTheDocument();
