@@ -29,6 +29,7 @@ const { businessClient } = vi.hoisted(() => ({
       put: vi.fn(),
       revoke: vi.fn(),
     },
+    directory: { users: vi.fn() },
     roles: { list: vi.fn() },
   },
 }));
@@ -167,6 +168,12 @@ beforeEach(() => {
     },
   ]);
   businessClient.knowledgeAccess.grants.mockResolvedValue([grant]);
+  businessClient.directory.users.mockResolvedValue({
+    items: [],
+    total: 0,
+    page: 1,
+    page_size: 100,
+  });
   businessClient.roles.list.mockResolvedValue([role, employeeRole]);
 });
 
@@ -184,7 +191,7 @@ it('renders only persisted KB metadata and echoes it in the edit drawer', async 
   expect(screen.getByLabelText('描述')).toHaveValue('仅供授权用户检索');
 }, 20_000);
 
-it('shows role-based read grants with application scope and no write actions for read-only viewers', async () => {
+it('shows Admin and Chat grants in separate sections without write actions for read-only viewers', async () => {
   renderWithSession(<KnowledgeBasePermissions knowledgeBaseId={kb.id} />, [
     'kb.read',
     'acl.read',
@@ -192,20 +199,21 @@ it('shows role-based read grants with application scope and no write actions for
   ]);
 
   expect(await screen.findByText('知识库管理员')).toBeInTheDocument();
-  expect(screen.getByText('Chat')).toBeInTheDocument();
   expect(screen.getByText('读取')).toBeInTheDocument();
+  expect(screen.getByText('Admin 管理权限')).toBeInTheDocument();
+  expect(screen.getByText('Chat 检索权限')).toBeInTheDocument();
   expect(
     screen.queryByRole('button', { name: '撤权' }),
   ).not.toBeInTheDocument();
   expect(
-    screen.queryByRole('button', { name: '授予读取权限' }),
+    screen.queryByRole('button', { name: '添加授权' }),
   ).not.toBeInTheDocument();
   await waitFor(() =>
     expect(businessClient.knowledgeAccess.grants).toHaveBeenCalledOnce(),
   );
 });
 
-it('allows Chat grants for employee roles whose Admin permissions omit kb.read', async () => {
+it('opens the Chat grant drawer and keeps department/company grants unavailable until backend support exists', async () => {
   businessClient.knowledgeAccess.grants.mockResolvedValue([]);
   renderWithSession(<KnowledgeBasePermissions knowledgeBaseId={kb.id} />, [
     'kb.read',
@@ -214,10 +222,18 @@ it('allows Chat grants for employee roles whose Admin permissions omit kb.read',
     'role.read',
   ]);
 
-  const roleSelect = screen.getByRole('combobox', { name: '授权角色' });
-  await waitFor(() => expect(roleSelect).toBeEnabled());
-  fireEvent.mouseDown(roleSelect);
+  const addButtons = await screen.findAllByRole('button', { name: '添加授权' });
+  const chatAddButton = addButtons.at(1);
+  expect(chatAddButton).toBeDefined();
+  if (!chatAddButton) return;
+  fireEvent.click(chatAddButton);
+
+  expect(await screen.findByRole('dialog')).toBeVisible();
   expect(
-    await screen.findByRole('option', { name: '员工（EMPLOYEE）' }),
+    screen.getByText('Chat 用户需同时拥有有效 Chat 入口和本知识库 READ 授权。'),
   ).toBeInTheDocument();
+  expect(
+    screen.getByText('部门和全公司授权尚未接入服务端'),
+  ).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: '确认授权' })).toBeEnabled();
 });

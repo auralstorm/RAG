@@ -10,8 +10,9 @@ export interface KnowledgeBaseFormValues {
   readonly embedding_model_id: string;
 }
 
-/** 知识库授权表单草稿值。 */
+/** 知识库授权抽屉的草稿值，与实际 Grant DTO 分离。 */
 export interface GrantFormValues {
-  readonly application: GrantView['application'];
-  readonly roleId: string;
+  readonly principalType: 'USER' | 'ROLE';
+  readonly principalId: string;
+  readonly permission: GrantView['grant']['permission'];
 }

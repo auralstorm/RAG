@@ -19,7 +19,10 @@ function deniedStatus(error: unknown): DeniedStatus | undefined {
 }
 
 /** 知识库 READ 授权的加载、守卫与授权/撤权编排；ACL 授权仍由服务端判定。 */
-export function useKnowledgePermissions(knowledgeBaseId: string) {
+export function useKnowledgePermissions(
+  knowledgeBaseId: string,
+  userSearch: string,
+) {
   const session = useSessionState();
   const policyVersion =
     session.status === 'authenticated'
@@ -34,23 +37,34 @@ export function useKnowledgePermissions(knowledgeBaseId: string) {
   const [revision, setRevision] = useState(0);
   const [denied, setDenied] = useState<DeniedStatus>();
   const [busy, setBusy] = useState(false);
-  const [application, setApplication] = useState<Application>('chat');
+  const [application, setApplication] = useState<Application>('admin');
   const pending = useRef(false);
   const active = useRef(false);
   const mutation = useRef<AbortController | null>(null);
   const { message } = AntdApp.useApp();
 
   const { data, isError, error } = useQuery({
-    queryKey: ['kb', 'grants', knowledgeBaseId, revision],
+    queryKey: ['kb', 'grants', knowledgeBaseId, revision, userSearch],
     queryFn: ({ signal }) =>
       Promise.all([
         businessClient.knowledgeAccess.grants(knowledgeBaseId, signal),
         businessClient.roles.list(signal),
+        businessClient.directory.users(
+          {
+            page: 1,
+            page_size: 100,
+            ...(userSearch ? { search: userSearch } : {}),
+          },
+          signal,
+        ),
       ]),
+    placeholderData: (previous) => previous,
   });
 
   const grants = data?.[0] ?? [];
   const roles = data?.[1] ?? [];
+  const users =
+    data?.[2]?.items.filter((user) => user.status === 'ACTIVE') ?? [];
   const loadState = data ? 'ready' : isError ? 'error' : 'loading';
   const accessDenied = denied ?? (isError ? deniedStatus(error) : undefined);
 
@@ -63,25 +77,25 @@ export function useKnowledgePermissions(knowledgeBaseId: string) {
   }, []);
 
   const rolesById = new Map(roles.map((item) => [item.role.id, item.role]));
-  const grantedRoleIds = new Set(
+  const grantedPrincipals = new Set(
     grants
       .filter((item) => item.application === application)
       .map((item) => item.grant)
-      .filter((grant) => grant.principal_type === 'ROLE')
-      .map((grant) => grant.principal_id),
+      .map((grant) => `${grant.principal_type}:${grant.principal_id}`),
   );
   const assignableRoles = roles.filter(
-    (item) =>
-      (application === 'chat' || item.permission_codes.includes('kb.read')) &&
-      !grantedRoleIds.has(item.role.id),
+    (item) => !grantedPrincipals.has(`ROLE:${item.role.id}`),
+  );
+  const assignableUsers = users.filter(
+    (user) => !grantedPrincipals.has(`USER:${user.id}`),
   );
 
   function refresh() {
     setRevision((value) => value + 1);
   }
 
-  async function submitGrant(values: GrantFormValues) {
-    if (pending.current || !canManageAcl || !policyVersion) return;
+  async function submitGrant(values: GrantFormValues): Promise<boolean> {
+    if (pending.current || !canManageAcl || !policyVersion) return false;
     pending.current = true;
     const controller = new AbortController();
     mutation.current = controller;
@@ -92,21 +106,23 @@ export function useKnowledgePermissions(knowledgeBaseId: string) {
         {
           expected_policy_version: policyVersion,
           confirm: true,
-          application: values.application,
-          principal_type: 'ROLE',
-          principal_id: values.roleId,
-          permission: 'READ',
+          application,
+          principal_type: values.principalType,
+          principal_id: values.principalId,
+          permission: application === 'chat' ? 'READ' : values.permission,
         },
         controller.signal,
       );
-      if (!active.current) return;
+      if (!active.current) return false;
       refresh();
-      message.success('已添加知识库读取授权');
+      message.success('知识库授权已添加');
+      return true;
     } catch (error) {
-      if (!active.current) return;
+      if (!active.current) return false;
       const deniedResult = deniedStatus(error);
       if (deniedResult) setDenied(deniedResult);
       if (error instanceof HttpError && error.status === 409) refresh();
+      return false;
     } finally {
       pending.current = false;
       mutation.current = null;
@@ -145,6 +161,7 @@ export function useKnowledgePermissions(knowledgeBaseId: string) {
   return {
     grants,
     roles,
+    users,
     loadState,
     accessDenied,
     busy,
@@ -152,6 +169,7 @@ export function useKnowledgePermissions(knowledgeBaseId: string) {
     setApplication,
     canManageAcl,
     assignableRoles,
+    assignableUsers,
     rolesById,
     refresh,
     submitGrant,
