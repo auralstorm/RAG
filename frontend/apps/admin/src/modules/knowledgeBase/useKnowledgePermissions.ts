@@ -1,31 +1,15 @@
+import { useQuery } from '@tanstack/react-query';
 import { App as AntdApp } from 'antd';
 import { useEffect, useRef, useState } from 'react';
 
 import { businessClient } from '@admin/api/businessClient';
 import { useSessionState } from '@admin/app/session';
-import {
-  HttpError,
-  type GrantView,
-  type RoleView,
-} from '@enterprise-rag/api-client';
+import { HttpError, type GrantView } from '@enterprise-rag/api-client';
 
 import type { GrantFormValues } from './knowledgeBaseForms';
 
 type DeniedStatus = 401 | 403;
 type Application = GrantView['application'];
-
-type PermissionSnapshot =
-  | {
-      readonly key: string;
-      readonly status: 'ready';
-      readonly roles: readonly RoleView[];
-      readonly grants: readonly GrantView[];
-    }
-  | {
-      readonly key: string;
-      readonly status: 'error';
-      readonly accessDenied?: DeniedStatus;
-    };
 
 function deniedStatus(error: unknown): DeniedStatus | undefined {
   return error instanceof HttpError &&
@@ -48,7 +32,6 @@ export function useKnowledgePermissions(knowledgeBaseId: string) {
   const canManageAcl = permissionCodes.includes('acl.manage');
 
   const [revision, setRevision] = useState(0);
-  const [snapshot, setSnapshot] = useState<PermissionSnapshot>();
   const [denied, setDenied] = useState<DeniedStatus>();
   const [busy, setBusy] = useState(false);
   const [application, setApplication] = useState<Application>('chat');
@@ -57,14 +40,19 @@ export function useKnowledgePermissions(knowledgeBaseId: string) {
   const mutation = useRef<AbortController | null>(null);
   const { message } = AntdApp.useApp();
 
-  const requestKey = JSON.stringify([knowledgeBaseId, revision]);
-  const current = snapshot?.key === requestKey ? snapshot : undefined;
-  const loadState = current?.status ?? 'loading';
-  const accessDenied =
-    denied ?? (current?.status === 'error' ? current.accessDenied : undefined);
+  const { data, isError, error } = useQuery({
+    queryKey: ['kb', 'grants', knowledgeBaseId, revision],
+    queryFn: ({ signal }) =>
+      Promise.all([
+        businessClient.knowledgeAccess.grants(knowledgeBaseId, signal),
+        businessClient.roles.list(signal),
+      ]),
+  });
 
-  const grants = current?.status === 'ready' ? current.grants : [];
-  const roles = current?.status === 'ready' ? current.roles : [];
+  const grants = data?.[0] ?? [];
+  const roles = data?.[1] ?? [];
+  const loadState = data ? 'ready' : isError ? 'error' : 'loading';
+  const accessDenied = denied ?? (isError ? deniedStatus(error) : undefined);
 
   useEffect(() => {
     active.current = true;
@@ -73,33 +61,6 @@ export function useKnowledgePermissions(knowledgeBaseId: string) {
       mutation.current?.abort();
     };
   }, []);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    void Promise.all([
-      businessClient.knowledgeAccess.grants(knowledgeBaseId, controller.signal),
-      businessClient.roles.list(controller.signal),
-    ])
-      .then(([grantsResult, rolesResult]) => {
-        if (controller.signal.aborted) return;
-        setSnapshot({
-          key: requestKey,
-          status: 'ready',
-          grants: grantsResult,
-          roles: rolesResult,
-        });
-      })
-      .catch((error: unknown) => {
-        if (controller.signal.aborted) return;
-        const deniedResult = deniedStatus(error);
-        setSnapshot({
-          key: requestKey,
-          status: 'error',
-          ...(deniedResult ? { accessDenied: deniedResult } : {}),
-        });
-      });
-    return () => controller.abort();
-  }, [knowledgeBaseId, requestKey, revision]);
 
   const rolesById = new Map(roles.map((item) => [item.role.id, item.role]));
   const grantedRoleIds = new Set(

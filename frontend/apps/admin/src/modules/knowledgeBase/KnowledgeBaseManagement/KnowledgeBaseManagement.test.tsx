@@ -1,10 +1,12 @@
 import '@testing-library/jest-dom/vitest';
+import { QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { App as AntdApp, ConfigProvider } from 'antd';
 import { type ReactNode } from 'react';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { beforeEach, expect, it, vi } from 'vitest';
 
+import { createAdminQueryClient } from '@admin/app/query';
 import { SessionContext } from '@admin/app/session/session-context';
 import type {
   GrantView,
@@ -93,6 +95,14 @@ const grant: GrantView = {
   },
 };
 
+const queryClient = createAdminQueryClient();
+
+function QueryWrapper({ children }: { children: ReactNode }) {
+  return (
+    <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+  );
+}
+
 function renderWithSession(
   element: ReactNode,
   permissionCodes: readonly string[],
@@ -104,13 +114,15 @@ function renderWithSession(
     initialEntries: ['/knowledge-bases'],
   });
   return render(
-    <ConfigProvider>
-      <AntdApp>
-        <SessionContextProvider permissionCodes={permissionCodes}>
-          <RouterProvider router={router} />
-        </SessionContextProvider>
-      </AntdApp>
-    </ConfigProvider>,
+    <QueryWrapper>
+      <ConfigProvider>
+        <AntdApp>
+          <SessionContextProvider permissionCodes={permissionCodes}>
+            <RouterProvider router={router} />
+          </SessionContextProvider>
+        </AntdApp>
+      </ConfigProvider>
+    </QueryWrapper>,
   );
 }
 
@@ -139,6 +151,7 @@ function SessionContextProvider({
 }
 
 beforeEach(() => {
+  queryClient.clear();
   vi.clearAllMocks();
   businessClient.knowledgeBases.list.mockResolvedValue({
     items: [kb],

@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { useEffect, useRef, useState } from 'react';
 
 import { businessClient } from '@admin/api/businessClient';
 import { useSessionState } from '@admin/app/session';
@@ -10,13 +11,7 @@ import type {
 const PAGE_SIZE = 20;
 const ACTIVE_JOB_POLL_INTERVAL_MS = 3_000;
 
-interface DocumentSnapshot {
-  readonly knowledgeBaseId: string;
-  readonly items: readonly DocumentAdminView[];
-  readonly total: number;
-}
-
-/** 文档列表、分页、活跃任务轮询与上传编排；资源/身份变化时丢弃旧列表并取消在途请求。 */
+/** 文档列表、分页、活跃任务轮询与上传编排；资源/身份变化时由 Query 取消在途请求。 */
 export function useKnowledgeDocuments(
   knowledgeBaseId: string,
   uploadsAllowed: boolean,
@@ -34,82 +29,40 @@ export function useKnowledgeDocuments(
     permissionCodes.includes('document.manage') &&
     permissionCodes.includes('kb.manage');
 
-  const [snapshot, setSnapshot] = useState<DocumentSnapshot>();
   const [pageState, setPageState] = useState({ knowledgeBaseId, page: 1 });
-  const [refreshing, setRefreshing] = useState(false);
-  const [failedKnowledgeBaseId, setFailedKnowledgeBaseId] = useState<string>();
-  const listController = useRef<AbortController | undefined>(undefined);
   const uploadControllers = useRef(new Set<AbortController>());
 
-  const items =
-    snapshot?.knowledgeBaseId === knowledgeBaseId ? snapshot.items : [];
-  const total =
-    snapshot?.knowledgeBaseId === knowledgeBaseId ? snapshot.total : 0;
   const currentPage =
     pageState.knowledgeBaseId === knowledgeBaseId ? pageState.page : 1;
+
+  const { data, isError, isPending, isFetching, refetch } = useQuery({
+    queryKey: ['documents', knowledgeBaseId, currentPage],
+    queryFn: ({ signal }) =>
+      businessClient.documents.list(
+        knowledgeBaseId,
+        { page: currentPage, page_size: PAGE_SIZE },
+        signal,
+      ),
+    refetchInterval: (query) => {
+      const active = (query.state.data?.items ?? []).some(
+        (item) =>
+          item.ingestion_job.status === 'QUEUED' ||
+          item.ingestion_job.status === 'RUNNING',
+      );
+      return active ? ACTIVE_JOB_POLL_INTERVAL_MS : false;
+    },
+    refetchIntervalInBackground: false,
+  });
+
+  const items = data?.items ?? [];
+  const total = data?.total ?? 0;
   const hasActiveJobs = items.some(
     (item) =>
       item.ingestion_job.status === 'QUEUED' ||
       item.ingestion_job.status === 'RUNNING',
   );
-  const loadError = failedKnowledgeBaseId === knowledgeBaseId;
-  const loading =
-    refreshing || (snapshot?.knowledgeBaseId !== knowledgeBaseId && !loadError);
-
-  const load = useCallback(
-    (page: number) => {
-      listController.current?.abort();
-      const controller = new AbortController();
-      listController.current = controller;
-      void businessClient.documents
-        .list(
-          knowledgeBaseId,
-          { page, page_size: PAGE_SIZE },
-          controller.signal,
-        )
-        .then((result) => {
-          if (controller.signal.aborted) return;
-          setSnapshot({
-            knowledgeBaseId,
-            items: result.items,
-            total: result.total,
-          });
-          setFailedKnowledgeBaseId(undefined);
-        })
-        .catch((error: unknown) => {
-          if (controller.signal.aborted) return;
-          setFailedKnowledgeBaseId(knowledgeBaseId);
-          void error;
-        })
-        .finally(() => {
-          if (
-            !controller.signal.aborted &&
-            listController.current === controller
-          ) {
-            listController.current = undefined;
-            setRefreshing(false);
-          }
-        });
-    },
-    [knowledgeBaseId],
-  );
-
-  useEffect(() => {
-    load(1);
-    return () => {
-      listController.current?.abort();
-      listController.current = undefined;
-    };
-  }, [load]);
-
-  useEffect(() => {
-    if (!hasActiveJobs) return;
-    const intervalId = window.setInterval(
-      () => load(currentPage),
-      ACTIVE_JOB_POLL_INTERVAL_MS,
-    );
-    return () => window.clearInterval(intervalId);
-  }, [currentPage, hasActiveJobs, load]);
+  const loadError = isError;
+  const loading = isFetching || (isPending && !loadError);
 
   useEffect(
     () => () => {
@@ -120,10 +73,8 @@ export function useKnowledgeDocuments(
   );
 
   function refresh(page: number) {
-    setFailedKnowledgeBaseId(undefined);
     setPageState({ knowledgeBaseId, page });
-    setRefreshing(true);
-    load(page);
+    void refetch();
   }
 
   function trackUpload(controller: AbortController) {
