@@ -210,6 +210,7 @@ it('uploads a selected file and reloads persisted documents after success', asyn
       document.document.kb_id,
       file,
       expect.any(AbortSignal),
+      expect.any(Function),
     ),
   );
   expect(
@@ -248,6 +249,7 @@ it('uploads a replacement as a new version using the current version preconditio
       document.document.current_version,
       file,
       expect.any(AbortSignal),
+      expect.any(Function),
     ),
   );
   expect(

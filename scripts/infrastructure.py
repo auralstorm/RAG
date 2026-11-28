@@ -171,6 +171,21 @@ def initialize_storage(settings: Settings) -> None:
             if code not in {"404", "NoSuchBucket"}:
                 raise
             client.create_bucket(Bucket=settings.object_storage_bucket)
+        # Browser uploads use short-lived part URLs and read ETag to complete them.
+        client.put_bucket_cors(
+            Bucket=settings.object_storage_bucket,
+            CORSConfiguration={
+                "CORSRules": [
+                    {
+                        "AllowedHeaders": ["*"],
+                        "AllowedMethods": ["PUT"],
+                        "AllowedOrigins": sorted(set(settings.auth_admin_origins)),
+                        "ExposeHeaders": ["ETag"],
+                        "MaxAgeSeconds": 600,
+                    }
+                ]
+            },
+        )
 
 
 def prepare_local_storage(profile: Profile) -> Settings:

@@ -48,6 +48,12 @@ def test_internal_identity_and_policy_schemas_are_not_exported_to_frontend() -> 
         "/api/v1/admin/knowledge-bases/embedding-models",
         "/api/v1/admin/knowledge-bases/{kb_id}",
         "/api/v1/admin/knowledge-bases/{kb_id}/documents",
+        "/api/v1/admin/knowledge-bases/{kb_id}/document-upload-sessions",
+        "/api/v1/admin/knowledge-bases/{kb_id}/document-upload-sessions/{session_id}",
+        "/api/v1/admin/knowledge-bases/{kb_id}/document-upload-sessions/{session_id}/complete",
+        "/api/v1/admin/knowledge-bases/{kb_id}/document-upload-sessions/{session_id}/parts/{part_number}",
+        "/api/v1/admin/knowledge-bases/{kb_id}/documents/{document_id}/versions",
+        "/api/v1/admin/knowledge-bases/{kb_id}/documents/{document_id}/versions/upload-sessions",
         "/api/v1/admin/knowledge-bases/{kb_id}/ingestion-jobs/{job_id}",
         "/api/v1/admin/kb-access/{kb_id}",
         "/api/v1/admin/kb-access/{kb_id}/{grant_id}",
@@ -67,6 +73,17 @@ def test_internal_identity_and_policy_schemas_are_not_exported_to_frontend() -> 
         "type": "string",
         "format": "binary",
     }
+    start_upload = paths["/api/v1/admin/knowledge-bases/{kb_id}/document-upload-sessions"]["post"]
+    assert any(
+        parameter["in"] == "header" and parameter["name"] == "Idempotency-Key"
+        for parameter in start_upload["parameters"]
+    )
+    upload_session = paths["/api/v1/admin/knowledge-bases/{kb_id}/document-upload-sessions/{session_id}"]
+    assert "delete" in upload_session
+    session_schema = create_app(Settings(infrastructure_enabled=False)).openapi()["components"]["schemas"][
+        "DocumentUploadSessionView"
+    ]
+    assert not {"object_key", "storage_upload_id", "upload_id"} & session_schema["properties"].keys()
 
 
 def test_internal_knowledge_facts_are_not_exported_in_public_types_or_schemas() -> None:
@@ -81,7 +98,7 @@ def test_internal_knowledge_facts_are_not_exported_in_public_types_or_schemas() 
         for source in public_sources:
             schema = (ROOT / "docs/api/schemas" / source.path).read_text()
             assert f'"{field}"' not in schema
-    # This change must keep the application's existing HTTP surface unchanged.
+    # New document-upload routes are Admin-only and must not expose private schema facts.
     components = create_app(Settings(infrastructure_enabled=False)).openapi()["components"]["schemas"]
     assert "KnowledgeBase" not in components and "StoredObjectRef" not in components
 

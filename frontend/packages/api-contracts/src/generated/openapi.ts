@@ -106,6 +106,74 @@ export interface paths {
     readonly patch: operations['update_api_v1_admin_knowledge_bases__kb_id__patch'];
     readonly trace?: never;
   };
+  readonly '/api/v1/admin/knowledge-bases/{kb_id}/document-upload-sessions': {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    readonly put?: never;
+    /** Start Document Upload */
+    readonly post: operations['start_document_upload_api_v1_admin_knowledge_bases__kb_id__document_upload_sessions_post'];
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly '/api/v1/admin/knowledge-bases/{kb_id}/document-upload-sessions/{session_id}': {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    readonly put?: never;
+    readonly post?: never;
+    /** Abort Document Upload */
+    readonly delete: operations['abort_document_upload_api_v1_admin_knowledge_bases__kb_id__document_upload_sessions__session_id__delete'];
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly '/api/v1/admin/knowledge-bases/{kb_id}/document-upload-sessions/{session_id}/complete': {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    readonly put?: never;
+    /** Complete Document Upload */
+    readonly post: operations['complete_document_upload_api_v1_admin_knowledge_bases__kb_id__document_upload_sessions__session_id__complete_post'];
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly '/api/v1/admin/knowledge-bases/{kb_id}/document-upload-sessions/{session_id}/parts/{part_number}': {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    readonly put?: never;
+    /** Presign Document Upload Part */
+    readonly post: operations['presign_document_upload_part_api_v1_admin_knowledge_bases__kb_id__document_upload_sessions__session_id__parts__part_number__post'];
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
   readonly '/api/v1/admin/knowledge-bases/{kb_id}/documents': {
     readonly parameters: {
       readonly query?: never;
@@ -135,6 +203,23 @@ export interface paths {
     readonly put?: never;
     /** Upload Document Version */
     readonly post: operations['upload_document_version_api_v1_admin_knowledge_bases__kb_id__documents__document_id__versions_post'];
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly '/api/v1/admin/knowledge-bases/{kb_id}/documents/{document_id}/versions/upload-sessions': {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    readonly put?: never;
+    /** Start Document Version Upload */
+    readonly post: operations['start_document_version_upload_api_v1_admin_knowledge_bases__kb_id__documents__document_id__versions_upload_sessions_post'];
     readonly delete?: never;
     readonly options?: never;
     readonly head?: never;
@@ -961,11 +1046,78 @@ export interface components {
      * @enum {string}
      */
     readonly DocumentStatus: 'ACTIVE' | 'DELETING' | 'DELETED';
+    /** DocumentUploadCompleteRequest */
+    readonly DocumentUploadCompleteRequest: {
+      /** Parts */
+      readonly parts: readonly components['schemas']['DocumentUploadPartETag'][];
+    };
+    /** DocumentUploadPart */
+    readonly DocumentUploadPart: {
+      /** Part Number */
+      readonly part_number: number;
+      /** Uploaded Etag */
+      readonly uploaded_etag?: string | null;
+      /** Url */
+      readonly url: string;
+    };
+    /** DocumentUploadPartETag */
+    readonly DocumentUploadPartETag: {
+      /** Etag */
+      readonly etag: string;
+      /** Part Number */
+      readonly part_number: number;
+    };
+    /** DocumentUploadPartResponse */
+    readonly DocumentUploadPartResponse: {
+      /**
+       * Expires At
+       * Format: date-time
+       */
+      readonly expires_at: string;
+      /** Part Number */
+      readonly part_number: number;
+      /** Url */
+      readonly url: string;
+    };
     /** DocumentUploadResponse */
     readonly DocumentUploadResponse: {
       /** Duplicate */
       readonly duplicate: boolean;
       readonly item: components['schemas']['DocumentAdminView'];
+    };
+    /** DocumentUploadSessionView */
+    readonly DocumentUploadSessionView: {
+      /**
+       * Expires At
+       * Format: date-time
+       */
+      readonly expires_at: string;
+      /**
+       * Id
+       * Format: uuid
+       */
+      readonly id: string;
+      /** Part Size Bytes */
+      readonly part_size_bytes: number;
+      /** Parts */
+      readonly parts: readonly components['schemas']['DocumentUploadPart'][];
+    };
+    /** DocumentUploadStartRequest */
+    readonly DocumentUploadStartRequest: {
+      readonly file_hash: components['schemas']['ContentHash'];
+      /** File Size */
+      readonly file_size: number;
+      readonly mime_type: components['schemas']['DocumentMimeType'];
+      /** Title */
+      readonly title: string;
+    };
+    /** DocumentUploadStartResponse */
+    readonly DocumentUploadStartResponse: {
+      /** Duplicate */
+      readonly duplicate: boolean;
+      readonly item: components['schemas']['DocumentAdminView'] | null;
+      readonly session:
+        components['schemas']['DocumentUploadSessionView'] | null;
     };
     /**
      * DocumentVersion
@@ -3278,6 +3430,628 @@ export interface operations {
       };
     };
   };
+  readonly start_document_upload_api_v1_admin_knowledge_bases__kb_id__document_upload_sessions_post: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header: {
+        readonly 'Idempotency-Key': string;
+      };
+      readonly path: {
+        readonly kb_id: string;
+      };
+      readonly cookie?: never;
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly 'application/json': components['schemas']['DocumentUploadStartRequest'];
+      };
+    };
+    readonly responses: {
+      /** @description Existing content or idempotent retry */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['DocumentUploadStartResponse'];
+        };
+      };
+      /** @description Successful Response */
+      readonly 201: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['DocumentUploadStartResponse'];
+        };
+      };
+      /** @description 请求格式不正确 */
+      readonly 400: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 请先登录 */
+      readonly 401: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 没有访问此资源的权限 */
+      readonly 403: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 请求的资源不存在 */
+      readonly 404: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 此资源不支持该请求方法 */
+      readonly 405: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 资源状态冲突，请刷新后重试 */
+      readonly 409: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 请求内容超过允许大小 */
+      readonly 413: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 不支持该内容类型 */
+      readonly 415: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 请求参数不合法 */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 请求过于频繁，请稍后重试 */
+      readonly 429: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 服务暂时无法完成请求 */
+      readonly 500: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 上游服务暂时不可用 */
+      readonly 502: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 服务暂时不可用 */
+      readonly 503: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 上游服务响应超时 */
+      readonly 504: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+    };
+  };
+  readonly abort_document_upload_api_v1_admin_knowledge_bases__kb_id__document_upload_sessions__session_id__delete: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path: {
+        readonly kb_id: string;
+        readonly session_id: string;
+      };
+      readonly cookie?: never;
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 204: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description 请求格式不正确 */
+      readonly 400: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 请先登录 */
+      readonly 401: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 没有访问此资源的权限 */
+      readonly 403: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 请求的资源不存在 */
+      readonly 404: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 此资源不支持该请求方法 */
+      readonly 405: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 资源状态冲突，请刷新后重试 */
+      readonly 409: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 请求内容超过允许大小 */
+      readonly 413: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 不支持该内容类型 */
+      readonly 415: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 请求参数不合法 */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 请求过于频繁，请稍后重试 */
+      readonly 429: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 服务暂时无法完成请求 */
+      readonly 500: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 上游服务暂时不可用 */
+      readonly 502: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 服务暂时不可用 */
+      readonly 503: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 上游服务响应超时 */
+      readonly 504: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+    };
+  };
+  readonly complete_document_upload_api_v1_admin_knowledge_bases__kb_id__document_upload_sessions__session_id__complete_post: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path: {
+        readonly kb_id: string;
+        readonly session_id: string;
+      };
+      readonly cookie?: never;
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly 'application/json': components['schemas']['DocumentUploadCompleteRequest'];
+      };
+    };
+    readonly responses: {
+      /** @description Idempotent completion or duplicate content */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['DocumentUploadResponse'];
+        };
+      };
+      /** @description Successful Response */
+      readonly 201: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['DocumentUploadResponse'];
+        };
+      };
+      /** @description 请求格式不正确 */
+      readonly 400: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 请先登录 */
+      readonly 401: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 没有访问此资源的权限 */
+      readonly 403: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 请求的资源不存在 */
+      readonly 404: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 此资源不支持该请求方法 */
+      readonly 405: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 资源状态冲突，请刷新后重试 */
+      readonly 409: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 请求内容超过允许大小 */
+      readonly 413: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 不支持该内容类型 */
+      readonly 415: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 请求参数不合法 */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 请求过于频繁，请稍后重试 */
+      readonly 429: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 服务暂时无法完成请求 */
+      readonly 500: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 上游服务暂时不可用 */
+      readonly 502: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 服务暂时不可用 */
+      readonly 503: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 上游服务响应超时 */
+      readonly 504: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+    };
+  };
+  readonly presign_document_upload_part_api_v1_admin_knowledge_bases__kb_id__document_upload_sessions__session_id__parts__part_number__post: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path: {
+        readonly kb_id: string;
+        readonly session_id: string;
+        readonly part_number: number;
+      };
+      readonly cookie?: never;
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['DocumentUploadPartResponse'];
+        };
+      };
+      /** @description 请求格式不正确 */
+      readonly 400: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 请先登录 */
+      readonly 401: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 没有访问此资源的权限 */
+      readonly 403: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 请求的资源不存在 */
+      readonly 404: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 此资源不支持该请求方法 */
+      readonly 405: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 资源状态冲突，请刷新后重试 */
+      readonly 409: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 请求内容超过允许大小 */
+      readonly 413: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 不支持该内容类型 */
+      readonly 415: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 请求参数不合法 */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 请求过于频繁，请稍后重试 */
+      readonly 429: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 服务暂时无法完成请求 */
+      readonly 500: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 上游服务暂时不可用 */
+      readonly 502: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 服务暂时不可用 */
+      readonly 503: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 上游服务响应超时 */
+      readonly 504: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+    };
+  };
   readonly list_documents_api_v1_admin_knowledge_bases__kb_id__documents_get: {
     readonly parameters: {
       readonly query?: {
@@ -3633,6 +4407,171 @@ export interface operations {
         };
         content: {
           readonly 'application/json': components['schemas']['DocumentUploadResponse'];
+        };
+      };
+      /** @description 请求格式不正确 */
+      readonly 400: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 请先登录 */
+      readonly 401: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 没有访问此资源的权限 */
+      readonly 403: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 请求的资源不存在 */
+      readonly 404: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 此资源不支持该请求方法 */
+      readonly 405: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 资源状态冲突，请刷新后重试 */
+      readonly 409: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 请求内容超过允许大小 */
+      readonly 413: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 不支持该内容类型 */
+      readonly 415: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 请求参数不合法 */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 请求过于频繁，请稍后重试 */
+      readonly 429: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 服务暂时无法完成请求 */
+      readonly 500: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 上游服务暂时不可用 */
+      readonly 502: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 服务暂时不可用 */
+      readonly 503: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+      /** @description 上游服务响应超时 */
+      readonly 504: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
+        };
+      };
+    };
+  };
+  readonly start_document_version_upload_api_v1_admin_knowledge_bases__kb_id__documents__document_id__versions_upload_sessions_post: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header: {
+        readonly 'Idempotency-Key': string;
+        readonly 'X-Expected-Document-Version': number;
+      };
+      readonly path: {
+        readonly kb_id: string;
+        readonly document_id: string;
+      };
+      readonly cookie?: never;
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly 'application/json': components['schemas']['DocumentUploadStartRequest'];
+      };
+    };
+    readonly responses: {
+      /** @description Current content or idempotent retry */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['DocumentUploadStartResponse'];
+        };
+      };
+      /** @description Successful Response */
+      readonly 201: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly 'application/json': components['schemas']['DocumentUploadStartResponse'];
         };
       };
       /** @description 请求格式不正确 */

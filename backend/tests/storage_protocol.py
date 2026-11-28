@@ -13,6 +13,7 @@ from mypy_boto3_s3.type_defs import CompletedMultipartUploadTypeDef, CompletedPa
 async def verify_storage_protocol(store: S3Client, settings: Settings, marker: str) -> None:
     """Check metadata, multipart integrity, presigning and unauthorized requests."""
     bucket = settings.object_storage_bucket
+    admin_origin = settings.auth_admin_origins[0]
     object_name = f"p0-verify/{marker}-multipart.bin"
     # Use the S3 multipart API explicitly so the integration check covers completion.
     payload = b"rustfs-s3-compatibility\n" * 300_000
@@ -27,6 +28,17 @@ async def verify_storage_protocol(store: S3Client, settings: Settings, marker: s
     upload_id = initiated["UploadId"]
     parts: list[CompletedPartTypeDef] = []
     async with httpx2.AsyncClient(trust_env=False, timeout=10) as multipart_http:
+        preflight = await multipart_http.options(
+            f"http://{settings.object_storage_endpoint}/{bucket}/{object_name}",
+            headers={
+                "Origin": admin_origin,
+                "Access-Control-Request-Method": "PUT",
+                "Access-Control-Request-Headers": "content-type",
+            },
+        )
+        assert preflight.status_code in {200, 204}
+        assert preflight.headers.get("access-control-allow-origin") == admin_origin
+        assert "PUT" in preflight.headers.get("access-control-allow-methods", "")
         for part_number, offset in enumerate(range(0, len(payload), 5 * 1024 * 1024), start=1):
             part = payload[offset : offset + 5 * 1024 * 1024]
             if part_number == 1:
@@ -41,8 +53,13 @@ async def verify_storage_protocol(store: S3Client, settings: Settings, marker: s
                     },
                     ExpiresIn=60,
                 )
-                response = await multipart_http.put(part_url, content=part)
+                response = await multipart_http.put(
+                    part_url,
+                    headers={"Origin": admin_origin, "Content-Type": "application/octet-stream"},
+                    content=part,
+                )
                 response.raise_for_status()
+                assert response.headers.get("access-control-allow-origin") == admin_origin
                 etag = response.headers["etag"]
             else:
                 result = await asyncio.to_thread(

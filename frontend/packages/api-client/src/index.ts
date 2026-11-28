@@ -55,6 +55,11 @@ export type DocumentPageResponse =
   ApiComponents['schemas']['DocumentPageResponse'];
 export type DocumentUploadResponse =
   ApiComponents['schemas']['DocumentUploadResponse'];
+export type DocumentUploadStartResponse =
+  ApiComponents['schemas']['DocumentUploadStartResponse'];
+export type DocumentUploadPartResponse =
+  ApiComponents['schemas']['DocumentUploadPartResponse'];
+export type DocumentUploadProgress = (percent: number) => void;
 export type ModelAdminView = ModelConfig & {
   readonly vendor_model_key: string;
   readonly created_at: string;
@@ -1068,10 +1073,51 @@ export function createApiClient(
     });
   }
 
+  function uploadOperationStorageKey(
+    kbId: string,
+    fileHash: string,
+    version?: { readonly documentId: string; readonly expectedCurrentVersion: number },
+  ) {
+    return `enterprise-rag:document-upload:${kbId}:${version?.documentId ?? 'new'}:${version?.expectedCurrentVersion ?? 0}:${fileHash}`;
+  }
+
+  function getUploadIdempotencyKey(storageKey: string): string {
+    try {
+      const existing = globalThis.sessionStorage?.getItem(storageKey);
+      if (existing && uuidPattern.test(existing)) return existing;
+    } catch {
+      // Storage may be unavailable in a restricted browser context.
+    }
+    const key = crypto.randomUUID();
+    try {
+      globalThis.sessionStorage?.setItem(storageKey, key);
+    } catch {
+      // The current attempt still has a valid in-memory idempotency key.
+    }
+    return key;
+  }
+
+  function clearUploadIdempotencyKey(storageKey: string) {
+    try {
+      globalThis.sessionStorage?.removeItem(storageKey);
+    } catch {
+      // Storage cleanup is best-effort after the server confirms completion.
+    }
+  }
+
+  function uploadMimeType(file: File): string {
+    if (/\.(md|markdown)$/i.test(file.name)) return 'text/markdown';
+    if (/\.pdf$/i.test(file.name)) return 'application/pdf';
+    if (/\.docx$/i.test(file.name))
+      return 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+    throw new Error('仅支持 Markdown、PDF 和 DOCX 文件');
+  }
+
   async function uploadDocumentRequest(
     kbId: string,
     file: File,
     signal?: AbortSignal,
+    onProgress?: DocumentUploadProgress,
     version?: {
       readonly documentId: string;
       readonly expectedCurrentVersion: number;
@@ -1085,31 +1131,65 @@ export function createApiClient(
         version.expectedCurrentVersion < 1)
     )
       throw new Error('Invalid document version reference');
+    const root = `admin/knowledge-bases/${kbId}`;
     const path = version
-      ? `admin/knowledge-bases/${kbId}/documents/${version.documentId}/versions`
-      : `admin/knowledge-bases/${kbId}/documents`;
-    const csrf = await adminCsrf(signal);
-    // Uploads have a larger bounded deadline than metadata requests. An abort
-    // stops receiving the result; it cannot guarantee rollback after server commit.
+      ? `${root}/documents/${version.documentId}/versions/upload-sessions`
+      : `${root}/document-upload-sessions`;
+    if (file.size <= 0) throw new Error('不能上传空文件');
+    const mimeType = uploadMimeType(file);
     const deadline = AbortSignal.timeout(120_000);
     const uploadSignal = signal
       ? AbortSignal.any([signal, deadline])
       : deadline;
-    const contentType =
-      /\.(md|markdown)$/i.test(file.name) && file.type === 'text/plain'
-        ? 'text/markdown'
-        : file.type || 'application/octet-stream';
-    try {
-      const response = await fetcher(new URL(`api/v1/${path}`, baseUrl), {
+    const fileHash = Array.from(
+      new Uint8Array(await crypto.subtle.digest('SHA-256', await file.arrayBuffer())),
+    )
+      .map((byte) => byte.toString(16).padStart(2, '0'))
+      .join('');
+    const storageKey = uploadOperationStorageKey(kbId, fileHash, version);
+    const idempotencyKey = getUploadIdempotencyKey(storageKey);
+    let sessionId: string | null = null;
+    let completing = false;
+
+    async function postJson<T>(
+      requestPath: string,
+      payload: unknown,
+      headers: Record<string, string> = {},
+      requestSignal?: AbortSignal,
+    ): Promise<T> {
+      const csrf = await adminCsrf(requestSignal);
+      const response = await privateRequest(requestPath, {
         method: 'POST',
-        credentials: 'include',
-        cache: 'no-store',
-        signal: uploadSignal,
+        ...(requestSignal ? { signal: requestSignal } : {}),
         headers: {
-          'Content-Type': contentType,
-          // HTTP header values are byte strings; percent encoding keeps Unicode names safe.
-          'X-File-Name': encodeURIComponent(file.name),
+          'Content-Type': 'application/json',
           'X-CSRF-Token': csrf,
+          ...headers,
+        },
+        body: JSON.stringify(payload),
+      });
+      return (await response.json()) as T;
+    }
+
+    async function abortSession(id: string) {
+      const csrf = await adminCsrf();
+      await privateRequest(`${root}/document-upload-sessions/${id}`, {
+        method: 'DELETE',
+        headers: { 'X-CSRF-Token': csrf },
+      });
+    }
+
+    try {
+      const started = await postJson<DocumentUploadStartResponse>(
+        path,
+        {
+          title: file.name,
+          mime_type: mimeType,
+          file_size: file.size,
+          file_hash: fileHash,
+        },
+        {
+          'Idempotency-Key': idempotencyKey,
           ...(version
             ? {
                 'X-Expected-Document-Version': String(
@@ -1118,11 +1198,123 @@ export function createApiClient(
               }
             : {}),
         },
-        body: file,
-      });
-      if (!response.ok) throw await responseError(response);
-      return documentUpload(await response.json());
+        uploadSignal,
+      );
+      if (started.duplicate && started.item) {
+        clearUploadIdempotencyKey(storageKey);
+        onProgress?.(100);
+        return { item: started.item, duplicate: true };
+      }
+      const session = started.session;
+      if (!session || started.item || started.duplicate)
+        throw new Error('上传会话响应无效');
+      sessionId = session.id;
+
+      const parts = [...session.parts].sort(
+        (left, right) => left.part_number - right.part_number,
+      );
+      const expectedPartCount = Math.ceil(file.size / session.part_size_bytes);
+      if (
+        !Number.isSafeInteger(session.part_size_bytes) ||
+        session.part_size_bytes < 5_242_880 ||
+        parts.length !== expectedPartCount ||
+        parts.some(
+          (part, index) =>
+            part.part_number !== index + 1 ||
+            typeof part.url !== 'string' ||
+            part.url.length === 0,
+        )
+      )
+        throw new Error('上传分片计划不完整');
+      const uploadedParts: { part_number: number; etag: string }[] = parts
+        .filter((part) => part.uploaded_etag)
+        .map((part) => ({
+          part_number: part.part_number,
+          etag: part.uploaded_etag!.trim().replace(/^"|"$/g, ''),
+        }));
+      let completedBytes = uploadedParts.reduce((total, part) => {
+        const partStart = (part.part_number - 1) * session.part_size_bytes;
+        return total + Math.min(session.part_size_bytes, file.size - partStart);
+      }, 0);
+      if (completedBytes > 0)
+        onProgress?.(Math.min(99, Math.floor((completedBytes / file.size) * 100)));
+      let nextIndex = 0;
+      const worker = async () => {
+        while (nextIndex < parts.length) {
+          if (uploadSignal.aborted) throw uploadSignal.reason;
+          const part = parts[nextIndex++];
+          if (!part) continue;
+          const start = (part.part_number - 1) * session.part_size_bytes;
+          const end = Math.min(file.size, start + session.part_size_bytes);
+          if (part.uploaded_etag) continue;
+          const body = file.slice(start, end);
+          let etag = '';
+          let lastError: unknown;
+          for (let attempt = 0; attempt < 3; attempt += 1) {
+            try {
+              let url = part.url;
+              if (attempt > 0) {
+                const refreshed = await postJson<DocumentUploadPartResponse>(
+                  `${root}/document-upload-sessions/${session.id}/parts/${part.part_number}`,
+                  {},
+                  {},
+                  uploadSignal,
+                );
+                if (refreshed.part_number !== part.part_number)
+                  throw new Error('分片签名响应不匹配');
+                url = refreshed.url;
+              }
+              const response = await fetcher(url, {
+                method: 'PUT',
+                credentials: 'omit',
+                cache: 'no-store',
+                mode: 'cors',
+                signal: uploadSignal,
+                headers: { 'Content-Type': 'application/octet-stream' },
+                body,
+              });
+              if (!response.ok)
+                throw await responseError(response);
+              const responseEtag = response.headers.get('ETag');
+              if (!responseEtag) throw new Error('对象存储未返回分片 ETag');
+              etag = responseEtag.trim().replace(/^"|"$/g, '');
+              break;
+            } catch (error) {
+              lastError = error;
+              if (uploadSignal.aborted) throw error;
+              if (attempt < 2)
+                await new Promise((resolve) => setTimeout(resolve, 250 * 2 ** attempt));
+            }
+          }
+          if (!etag) throw lastError ?? new Error('分片上传失败');
+          uploadedParts.push({ part_number: part.part_number, etag });
+          completedBytes += body.size;
+          onProgress?.(Math.min(99, Math.floor((completedBytes / file.size) * 100)));
+        }
+      };
+      await Promise.all(Array.from({ length: Math.min(3, parts.length) }, worker));
+
+      completing = true;
+      const completePath = `${root}/document-upload-sessions/${session.id}/complete`;
+      const result = await postJson<DocumentUploadResponse>(
+        completePath,
+        { parts: uploadedParts.sort((left, right) => left.part_number - right.part_number) },
+        {},
+        uploadSignal,
+      );
+      const validated = documentUpload(result);
+      clearUploadIdempotencyKey(storageKey);
+      onProgress?.(100);
+      return validated;
     } catch (error) {
+      if (uploadSignal.aborted && sessionId && !completing) {
+        try {
+          await abortSession(sessionId);
+          clearUploadIdempotencyKey(storageKey);
+        } catch {
+          // Keep the key so a later selection can reconcile an uncertain session.
+        }
+      }
       reportError(error, 'POST', path, signal);
       throw error;
     }
@@ -1239,8 +1431,9 @@ export function createApiClient(
         kbId: string,
         file: File,
         signal?: AbortSignal,
+        onProgress?: DocumentUploadProgress,
       ): Promise<DocumentUploadResponse> {
-        return uploadDocumentRequest(kbId, file, signal);
+        return uploadDocumentRequest(kbId, file, signal, onProgress);
       },
       async uploadVersion(
         kbId: string,
@@ -1248,11 +1441,15 @@ export function createApiClient(
         expectedCurrentVersion: number,
         file: File,
         signal?: AbortSignal,
+        onProgress?: DocumentUploadProgress,
       ): Promise<DocumentUploadResponse> {
-        return uploadDocumentRequest(kbId, file, signal, {
-          documentId,
-          expectedCurrentVersion,
-        });
+        return uploadDocumentRequest(
+          kbId,
+          file,
+          signal,
+          onProgress,
+          { documentId, expectedCurrentVersion },
+        );
       },
       async getJob(
         kbId: string,

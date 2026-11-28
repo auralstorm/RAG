@@ -11,9 +11,19 @@ from app.modules.documents.api.schemas import (
     DocumentAdminView,
     DocumentPageResponse,
     DocumentQuery,
+    DocumentUploadCompleteRequest,
+    DocumentUploadPart,
+    DocumentUploadPartResponse,
     DocumentUploadResponse,
+    DocumentUploadSessionView,
+    DocumentUploadStartRequest,
+    DocumentUploadStartResponse,
 )
-from app.modules.documents.application.management import DocumentService, DocumentUploadRejected
+from app.modules.documents.application.management import (
+    DocumentService,
+    DocumentUploadRejected,
+    DocumentUploadStartResult,
+)
 from app.modules.documents.domain.repository import (
     DocumentConflict,
     DocumentNotFound,
@@ -67,6 +77,29 @@ def create_document_router(service: DocumentService | None, origins: Mapping[App
             version=record.version,
             ingestion_job=record.ingestion_job,
             security_scan_status=record.security_scan_status,
+        )
+
+    def upload_start_view(result: DocumentUploadStartResult) -> DocumentUploadStartResponse:
+        return DocumentUploadStartResponse(
+            session=(
+                DocumentUploadSessionView(
+                    id=result.plan.id,
+                    part_size_bytes=result.plan.part_size_bytes,
+                    expires_at=result.plan.expires_at,
+                    parts=[
+                        DocumentUploadPart(
+                            part_number=part.part_number,
+                            url=part.url,
+                            uploaded_etag=part.uploaded_etag,
+                        )
+                        for part in result.plan.parts
+                    ],
+                )
+                if result.plan is not None
+                else None
+            ),
+            item=view(result.item) if result.item is not None else None,
+            duplicate=result.duplicate,
         )
 
     @router.get("/knowledge-bases/{kb_id}/documents", response_model=DocumentPageResponse)
@@ -220,5 +253,161 @@ def create_document_router(service: DocumentService | None, origins: Mapping[App
         if duplicate:
             response.status_code = 200
         return DocumentUploadResponse(item=view(record), duplicate=duplicate)
+
+    @router.post(
+        "/knowledge-bases/{kb_id}/document-upload-sessions",
+        response_model=DocumentUploadStartResponse,
+        status_code=201,
+        responses={200: {"model": DocumentUploadStartResponse, "description": "Existing content or idempotent retry"}},
+    )
+    async def start_document_upload(
+        kb_id: UUID,
+        payload: DocumentUploadStartRequest,
+        request: Request,
+        response: Response,
+        idempotency_key: Annotated[UUID, Header(alias="Idempotency-Key")],
+    ) -> DocumentUploadStartResponse:
+        guard_origin(request, "admin", origins, mutation=True)
+        correlated = audit_context(request)
+        result = await invoke(
+            lambda: current_service().start_upload_session(
+                access_token(request),
+                kb_id,
+                idempotency_key=idempotency_key,
+                title=payload.title,
+                mime_type=payload.mime_type,
+                file_size=payload.file_size,
+                file_hash=payload.file_hash,
+                request_id=correlated.request_id,
+                trace_id=correlated.trace_id,
+                csrf_token=request.headers.get("X-CSRF-Token", ""),
+                ip_address=correlated.ip_address,
+            ),
+            response,
+        )
+        if result.duplicate:
+            response.status_code = 200
+        return upload_start_view(result)
+
+    @router.post(
+        "/knowledge-bases/{kb_id}/documents/{document_id}/versions/upload-sessions",
+        response_model=DocumentUploadStartResponse,
+        status_code=201,
+        responses={200: {"model": DocumentUploadStartResponse, "description": "Current content or idempotent retry"}},
+    )
+    async def start_document_version_upload(
+        kb_id: UUID,
+        document_id: UUID,
+        payload: DocumentUploadStartRequest,
+        request: Request,
+        response: Response,
+        idempotency_key: Annotated[UUID, Header(alias="Idempotency-Key")],
+        expected_current_version: Annotated[int, Header(alias="X-Expected-Document-Version", ge=1)],
+    ) -> DocumentUploadStartResponse:
+        guard_origin(request, "admin", origins, mutation=True)
+        correlated = audit_context(request)
+        result = await invoke(
+            lambda: current_service().start_upload_session(
+                access_token(request),
+                kb_id,
+                idempotency_key=idempotency_key,
+                title=payload.title,
+                mime_type=payload.mime_type,
+                file_size=payload.file_size,
+                file_hash=payload.file_hash,
+                request_id=correlated.request_id,
+                trace_id=correlated.trace_id,
+                csrf_token=request.headers.get("X-CSRF-Token", ""),
+                ip_address=correlated.ip_address,
+                document_id=document_id,
+                expected_current_version=expected_current_version,
+            ),
+            response,
+        )
+        if result.duplicate:
+            response.status_code = 200
+        return upload_start_view(result)
+
+    @router.post(
+        "/knowledge-bases/{kb_id}/document-upload-sessions/{session_id}/parts/{part_number}",
+        response_model=DocumentUploadPartResponse,
+    )
+    async def presign_document_upload_part(
+        kb_id: UUID,
+        session_id: UUID,
+        part_number: int,
+        request: Request,
+        response: Response,
+    ) -> DocumentUploadPartResponse:
+        guard_origin(request, "admin", origins, mutation=True)
+        result = await invoke(
+            lambda: current_service().presign_upload_part(
+                access_token(request),
+                kb_id,
+                session_id,
+                part_number,
+                csrf_token=request.headers.get("X-CSRF-Token", ""),
+            ),
+            response,
+        )
+        return DocumentUploadPartResponse(
+            part_number=result.part_number,
+            url=result.url,
+            expires_at=result.expires_at,
+        )
+
+    @router.post(
+        "/knowledge-bases/{kb_id}/document-upload-sessions/{session_id}/complete",
+        response_model=DocumentUploadResponse,
+        status_code=201,
+        responses={200: {"model": DocumentUploadResponse, "description": "Idempotent completion or duplicate content"}},
+    )
+    async def complete_document_upload(
+        kb_id: UUID,
+        session_id: UUID,
+        payload: DocumentUploadCompleteRequest,
+        request: Request,
+        response: Response,
+    ) -> DocumentUploadResponse:
+        guard_origin(request, "admin", origins, mutation=True)
+        correlated = audit_context(request)
+        record, duplicate = await invoke(
+            lambda: current_service().complete_upload_session(
+                access_token(request),
+                kb_id,
+                session_id,
+                tuple((part.part_number, part.etag) for part in payload.parts),
+                request_id=correlated.request_id,
+                trace_id=correlated.trace_id,
+                csrf_token=request.headers.get("X-CSRF-Token", ""),
+                ip_address=correlated.ip_address,
+            ),
+            response,
+        )
+        if duplicate:
+            response.status_code = 200
+        return DocumentUploadResponse(item=view(record), duplicate=duplicate)
+
+    @router.delete(
+        "/knowledge-bases/{kb_id}/document-upload-sessions/{session_id}",
+        status_code=204,
+    )
+    async def abort_document_upload(
+        kb_id: UUID,
+        session_id: UUID,
+        request: Request,
+        response: Response,
+    ) -> Response:
+        guard_origin(request, "admin", origins, mutation=True)
+        await invoke(
+            lambda: current_service().abort_upload_session(
+                access_token(request),
+                kb_id,
+                session_id,
+                csrf_token=request.headers.get("X-CSRF-Token", ""),
+            ),
+            response,
+        )
+        return Response(status_code=204, headers={"Cache-Control": "no-store"})
 
     return router

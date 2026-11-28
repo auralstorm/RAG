@@ -5,6 +5,7 @@ import { businessClient } from '@admin/api/businessClient';
 import { useSessionState } from '@admin/app/session';
 import type {
   DocumentAdminView,
+  DocumentUploadProgress,
   DocumentUploadResponse,
 } from '@enterprise-rag/api-client';
 
@@ -73,14 +74,21 @@ export function useKnowledgeDocuments(
   function uploadDocument(
     file: File,
     signal: AbortSignal,
+    onProgress?: DocumentUploadProgress,
   ): Promise<DocumentUploadResponse> {
-    return businessClient.documents.upload(knowledgeBaseId, file, signal);
+    return businessClient.documents.upload(
+      knowledgeBaseId,
+      file,
+      signal,
+      onProgress,
+    );
   }
 
   function uploadVersion(
     record: DocumentAdminView,
     file: File,
     signal: AbortSignal,
+    onProgress?: DocumentUploadProgress,
   ): Promise<DocumentUploadResponse> {
     return businessClient.documents.uploadVersion(
       knowledgeBaseId,
@@ -88,6 +96,7 @@ export function useKnowledgeDocuments(
       record.document.current_version,
       file,
       signal,
+      onProgress,
     );
   }
 

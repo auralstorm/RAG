@@ -64,7 +64,9 @@ export function KnowledgeDocumentPanel({
       }
       const controller = new AbortController();
       trackUpload(controller);
-      void uploadVersion(record, file, controller.signal)
+      void uploadVersion(record, file, controller.signal, (percent: number) => {
+        options.onProgress?.({ percent });
+      })
         .then((result) => {
           if (controller.signal.aborted) return;
           options.onSuccess?.(result);

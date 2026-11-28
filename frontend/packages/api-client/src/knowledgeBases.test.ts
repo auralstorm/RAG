@@ -230,10 +230,34 @@ it('loads a single ingestion status without exposing broker identifiers', async 
   expect(fetcher.mock.calls[0]?.[0]?.toString()).not.toContain('celery');
 });
 
-it('uploads original bytes with a Unicode-safe file name and fresh CSRF', async () => {
+it('starts a multipart upload with a Unicode title and fresh CSRF', async () => {
   const fetcher = vi
     .fn<typeof fetch>()
     .mockResolvedValueOnce(json({ csrf_token: 'd'.repeat(64) }))
+    .mockResolvedValueOnce(
+      json(
+        {
+          session: {
+            id: '00000000-0000-4000-8000-000000000013',
+            part_size_bytes: 5_242_880,
+            expires_at: '2026-11-28T12:00:00Z',
+            parts: [
+              {
+                part_number: 1,
+                url: 'http://127.0.0.1:19000/enterprise-rag/upload?sig=1',
+              },
+            ],
+          },
+          item: null,
+          duplicate: false,
+        },
+        201,
+      ),
+    )
+    .mockResolvedValueOnce(
+      new Response(null, { status: 200, headers: { ETag: '"part-etag"' } }),
+    )
+    .mockResolvedValueOnce(json({ csrf_token: '3'.repeat(64) }))
     .mockResolvedValueOnce(json({ item: document, duplicate: false }, 201));
   const client = createApiClient('https://api.example/backend/', fetcher);
   const file = new File(['# guide'], '员工手册.md', { type: 'text/markdown' });
@@ -244,19 +268,50 @@ it('uploads original bytes with a Unicode-safe file name and fresh CSRF', async 
   });
 
   expect(fetcher.mock.calls[1]?.[0]?.toString()).toContain(
-    `/backend/api/v1/admin/knowledge-bases/${kb.id}/documents`,
+    `/backend/api/v1/admin/knowledge-bases/${kb.id}/document-upload-sessions`,
   );
-  expect(fetcher.mock.calls[1]?.[1]?.body).toBe(file);
   const headers = new Headers(fetcher.mock.calls[1]?.[1]?.headers);
-  expect(headers.get('X-File-Name')).toBe(encodeURIComponent(file.name));
+  expect(headers.get('Idempotency-Key')).toMatch(
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
+  );
   expect(headers.get('X-CSRF-Token')).toBe('d'.repeat(64));
-  expect(headers.get('Content-Type')).toBe('text/markdown');
+  expect(JSON.parse(String(fetcher.mock.calls[1]?.[1]?.body))).toMatchObject({
+    title: file.name,
+    mime_type: 'text/markdown',
+    file_size: file.size,
+    file_hash: expect.stringMatching(/^[0-9a-f]{64}$/),
+  });
+  expect(fetcher.mock.calls[2]?.[1]?.credentials).toBe('omit');
 });
 
 it('uploads a new document version with an expected-version precondition', async () => {
   const fetcher = vi
     .fn<typeof fetch>()
     .mockResolvedValueOnce(json({ csrf_token: 'e'.repeat(64) }))
+    .mockResolvedValueOnce(
+      json(
+        {
+          session: {
+            id: '00000000-0000-4000-8000-000000000014',
+            part_size_bytes: 5_242_880,
+            expires_at: '2026-11-28T12:00:00Z',
+            parts: [
+              {
+                part_number: 1,
+                url: 'http://127.0.0.1:19000/enterprise-rag/upload?sig=1',
+              },
+            ],
+          },
+          item: null,
+          duplicate: false,
+        },
+        201,
+      ),
+    )
+    .mockResolvedValueOnce(
+      new Response(null, { status: 200, headers: { ETag: '"part-etag"' } }),
+    )
+    .mockResolvedValueOnce(json({ csrf_token: '4'.repeat(64) }))
     .mockResolvedValueOnce(json({ item: document, duplicate: false }, 201));
   const client = createApiClient('https://api.example/backend/', fetcher);
   const file = new File(['# updated guide'], '员工手册.md', {
@@ -268,12 +323,109 @@ it('uploads a new document version with an expected-version precondition', async
   ).resolves.toEqual({ item: document, duplicate: false });
 
   expect(fetcher.mock.calls[1]?.[0]?.toString()).toContain(
-    `/backend/api/v1/admin/knowledge-bases/${kb.id}/documents/${document.document.id}/versions`,
+    `/backend/api/v1/admin/knowledge-bases/${kb.id}/documents/${document.document.id}/versions/upload-sessions`,
   );
-  expect(fetcher.mock.calls[1]?.[1]?.body).toBe(file);
   const headers = new Headers(fetcher.mock.calls[1]?.[1]?.headers);
   expect(headers.get('X-Expected-Document-Version')).toBe('1');
   expect(headers.get('X-CSRF-Token')).toBe('e'.repeat(64));
+  expect(fetcher.mock.calls[4]?.[0]?.toString()).toContain('/complete');
+});
+
+it('resumes a multipart upload and retries only the failed signed part', async () => {
+  const signedUrl = 'http://127.0.0.1:19000/enterprise-rag/upload?signature=first';
+  const fetcher = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(json({ csrf_token: 'f'.repeat(64) }))
+    .mockResolvedValueOnce(
+      json({
+        session: {
+          id: '00000000-0000-4000-8000-000000000013',
+          part_size_bytes: 5_242_880,
+          expires_at: '2026-11-28T12:00:00Z',
+          parts: [{ part_number: 1, url: signedUrl }],
+        },
+        item: null,
+        duplicate: false,
+      }, 201),
+    )
+    .mockResolvedValueOnce(new Response('temporary failure', { status: 503 }))
+    .mockResolvedValueOnce(json({ csrf_token: '1'.repeat(64) }))
+    .mockResolvedValueOnce(
+      json({
+        part_number: 1,
+        url: 'http://127.0.0.1:19000/enterprise-rag/upload?signature=retry',
+        expires_at: '2026-11-28T12:00:00Z',
+      }),
+    )
+    .mockResolvedValueOnce(
+      new Response(null, { status: 200, headers: { ETag: '"part-etag"' } }),
+    )
+    .mockResolvedValueOnce(json({ csrf_token: '2'.repeat(64) }))
+    .mockResolvedValueOnce(json({ item: document, duplicate: false }, 201));
+  const client = createApiClient('https://api.example/backend/', fetcher);
+  const file = new File(['# multipart guide'], '员工手册.md', {
+    type: 'text/markdown',
+  });
+  const progress = vi.fn();
+
+  await expect(
+    client.documents.upload(kb.id, file, undefined, progress),
+  ).resolves.toEqual({ item: document, duplicate: false });
+
+  const startHeaders = new Headers(fetcher.mock.calls[1]?.[1]?.headers);
+  expect(startHeaders.get('Idempotency-Key')).toMatch(
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
+  );
+  expect(fetcher.mock.calls[2]?.[0]).toBe(signedUrl);
+  expect(String(fetcher.mock.calls[5]?.[0])).toContain('signature=retry');
+  expect(fetcher.mock.calls[5]?.[1]?.credentials).toBe('omit');
+  expect(fetcher.mock.calls[7]?.[1]?.body).toBe(
+    JSON.stringify({ parts: [{ part_number: 1, etag: 'part-etag' }] }),
+  );
+  expect(progress).toHaveBeenLastCalledWith(100);
+});
+
+it('skips parts the server confirms are already stored for the same upload key', async () => {
+  const fetcher = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(json({ csrf_token: 'a'.repeat(64) }))
+    .mockResolvedValueOnce(
+      json({
+        session: {
+          id: '00000000-0000-4000-8000-000000000015',
+          part_size_bytes: 5_242_880,
+          expires_at: '2026-11-28T12:00:00Z',
+          parts: [
+            {
+              part_number: 1,
+              url: 'http://127.0.0.1:19000/enterprise-rag/upload?sig=resume',
+              uploaded_etag: '"stored-part-etag"',
+            },
+          ],
+        },
+        item: null,
+        duplicate: false,
+      }),
+    )
+    .mockResolvedValueOnce(json({ csrf_token: 'b'.repeat(64) }))
+    .mockResolvedValueOnce(json({ item: document, duplicate: false }));
+  const client = createApiClient('https://api.example/backend/', fetcher);
+  const file = new File(['# resume'], 'resume.md', { type: 'text/markdown' });
+  const progress = vi.fn();
+
+  await expect(
+    client.documents.upload(kb.id, file, undefined, progress),
+  ).resolves.toEqual({ item: document, duplicate: false });
+
+  expect(fetcher).toHaveBeenCalledTimes(4);
+  expect(String(fetcher.mock.calls[3]?.[0])).toContain('/complete');
+  expect(fetcher.mock.calls[3]?.[1]?.body).toBe(
+    JSON.stringify({
+      parts: [{ part_number: 1, etag: 'stored-part-etag' }],
+    }),
+  );
+  expect(progress).toHaveBeenNthCalledWith(1, 99);
+  expect(progress).toHaveBeenLastCalledWith(100);
 });
 
 it('rejects invalid document version timestamps before rendering them', async () => {

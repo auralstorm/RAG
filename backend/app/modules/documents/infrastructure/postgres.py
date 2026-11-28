@@ -1,19 +1,23 @@
 """PostgreSQL persistence for document metadata and queued ingestion intents."""
 
 from collections.abc import Mapping
+from datetime import datetime
 from typing import cast
 from uuid import UUID, uuid4
 
 from app.adapters.rbac import PostgresRbacRepository
-from app.modules.documents.domain.contracts import Document, DocumentVersion
+from app.modules.documents.domain.contracts import Document, DocumentMimeType, DocumentVersion
 from app.modules.documents.domain.repository import (
     DocumentConflict,
     DocumentPage,
     DocumentRecord,
+    DocumentUploadSessionRecord,
+    UploadSessionStatus,
 )
 from app.modules.ingestion.domain.contracts import IngestionJob
 from app.modules.knowledge_base.domain.contracts import KnowledgeBaseStatus
 from psycopg.errors import UniqueViolation
+from psycopg.types.json import Jsonb
 
 DOCUMENT_JSON = """
 jsonb_build_object(
@@ -146,6 +150,119 @@ class PostgresDocumentRepository(PostgresRbacRepository):
         )
         row = await cursor.fetchone()
         return IngestionJob.model_validate(row[0]) if row is not None else None
+
+    async def upload_session(
+        self, *, kb_id: UUID, session_id: UUID, lock: bool = False
+    ) -> DocumentUploadSessionRecord | None:
+        """Load a session within its KB scope and optionally serialize state changes."""
+        cursor = await self.connection.execute(
+            "SELECT id,kb_id,requester_user_id,idempotency_key,trace_id,title,mime_type,file_size,file_hash,"
+            "document_id,document_version_id,document_version,expected_current_version,object_key,storage_upload_id,status,part_size_bytes,"
+            "part_count,completion_parts,result_document_version_id,result_duplicate,expires_at,created_at,updated_at "
+            "FROM document_upload_sessions WHERE id=%s AND kb_id=%s" + (" FOR UPDATE" if lock else ""),
+            (session_id, kb_id),
+        )
+        row = await cursor.fetchone()
+        return self._upload_session(row) if row is not None else None
+
+    async def upload_session_by_key(
+        self, *, requester_user_id: UUID, idempotency_key: UUID, lock: bool = False
+    ) -> DocumentUploadSessionRecord | None:
+        """Find a retried browser request without exposing another user's session."""
+        cursor = await self.connection.execute(
+            "SELECT id,kb_id,requester_user_id,idempotency_key,trace_id,title,mime_type,file_size,file_hash,"
+            "document_id,document_version_id,document_version,expected_current_version,object_key,storage_upload_id,status,part_size_bytes,"
+            "part_count,completion_parts,result_document_version_id,result_duplicate,expires_at,created_at,updated_at "
+            "FROM document_upload_sessions WHERE requester_user_id=%s AND idempotency_key=%s"
+            + (" FOR UPDATE" if lock else ""),
+            (requester_user_id, idempotency_key),
+        )
+        row = await cursor.fetchone()
+        return self._upload_session(row) if row is not None else None
+
+    async def create_upload_session(self, session: DocumentUploadSessionRecord) -> None:
+        """Insert immutable upload intent and private S3 multipart references."""
+        try:
+            await self.connection.execute(
+                "INSERT INTO document_upload_sessions(id,kb_id,requester_user_id,idempotency_key,trace_id,title,mime_type,"
+                "file_size,file_hash,document_id,document_version_id,document_version,expected_current_version,"
+                "object_key,storage_upload_id,status,"
+                "part_size_bytes,part_count,completion_parts,result_document_version_id,expires_at,created_at,updated_at) "
+                "VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+                (
+                    session.id,
+                    session.kb_id,
+                    session.requester_user_id,
+                    session.idempotency_key,
+                    session.trace_id,
+                    session.title,
+                    session.mime_type,
+                    session.file_size,
+                    session.file_hash,
+                    session.document_id,
+                    session.document_version_id,
+                    session.document_version,
+                    session.expected_current_version,
+                    session.object_key,
+                    session.storage_upload_id,
+                    session.status,
+                    session.part_size_bytes,
+                    session.part_count,
+                    None,
+                    None,
+                    session.expires_at,
+                    session.created_at,
+                    session.updated_at,
+                ),
+            )
+        except UniqueViolation as error:
+            raise DocumentConflict() from error
+
+    async def update_upload_session(
+        self,
+        *,
+        session_id: UUID,
+        status: UploadSessionStatus,
+        completion_parts: tuple[tuple[int, str], ...] | None = None,
+        result_document_version_id: UUID | None = None,
+        result_duplicate: bool = False,
+    ) -> None:
+        """Persist an idempotent transition while the caller owns the row lock."""
+        parts_json = (
+            Jsonb([{"part_number": number, "etag": etag} for number, etag in completion_parts])
+            if completion_parts is not None
+            else None
+        )
+        active = status in {"UPLOADING", "COMPLETING", "ABORTING"}
+        cursor = await self.connection.execute(
+            "UPDATE document_upload_sessions SET status=%s,completion_parts=%s,result_document_version_id=%s,result_duplicate=%s,"
+            "object_key=CASE WHEN %s THEN object_key ELSE NULL END,"
+            "storage_upload_id=CASE WHEN %s THEN storage_upload_id ELSE NULL END,updated_at=clock_timestamp() "
+            "WHERE id=%s",
+            (status, parts_json, result_document_version_id, result_duplicate, active, active, session_id),
+        )
+        if cursor.rowcount != 1:
+            raise DocumentConflict()
+
+    async def document_by_version_id(self, *, kb_id: UUID, version_id: UUID) -> DocumentRecord | None:
+        """Reload the exact result for an idempotent multipart completion."""
+        cursor = await self.connection.execute(
+            f"""SELECT {DOCUMENT_JSON},{VERSION_JSON},{JOB_JSON}
+                FROM document_versions v
+                JOIN documents d ON d.id=v.document_id
+                JOIN ingestion_jobs j ON j.document_version_id=v.id AND j.job_type='INGEST'
+                WHERE v.id=%s AND v.kb_id=%s AND d.deleted_at IS NULL""",
+            (version_id, kb_id),
+        )
+        row = await cursor.fetchone()
+        if row is None:
+            return None
+        return DocumentRecord(
+            document=Document.model_validate(row[0]),
+            version=DocumentVersion.model_validate(row[1]),
+            ingestion_job=IngestionJob.model_validate(row[2]),
+            security_scan_status="NOT_CONFIGURED",
+        )
 
     async def create_upload(
         self,
@@ -345,3 +462,37 @@ class PostgresDocumentRepository(PostgresRbacRepository):
             for item in rows
         )
         return DocumentPage(items=items, total=total)
+
+    @staticmethod
+    def _upload_session(row: tuple[object, ...]) -> DocumentUploadSessionRecord:
+        raw_parts = cast(list[Mapping[str, object]] | None, row[18])
+        return DocumentUploadSessionRecord(
+            id=cast(UUID, row[0]),
+            kb_id=cast(UUID, row[1]),
+            requester_user_id=cast(UUID, row[2]),
+            idempotency_key=cast(UUID, row[3]),
+            trace_id=str(row[4]).strip(),
+            title=cast(str, row[5]),
+            mime_type=cast(DocumentMimeType, row[6]),
+            file_size=cast(int, row[7]),
+            file_hash=str(row[8]).strip(),
+            document_id=cast(UUID, row[9]),
+            document_version_id=cast(UUID, row[10]),
+            document_version=cast(int, row[11]),
+            expected_current_version=cast(int | None, row[12]),
+            object_key=cast(str | None, row[13]),
+            storage_upload_id=cast(str | None, row[14]),
+            status=cast(UploadSessionStatus, row[15]),
+            part_size_bytes=cast(int, row[16]),
+            part_count=cast(int, row[17]),
+            completion_parts=(
+                tuple((cast(int, part["part_number"]), cast(str, part["etag"])) for part in raw_parts)
+                if raw_parts is not None
+                else None
+            ),
+            result_document_version_id=cast(UUID | None, row[19]),
+            result_duplicate=cast(bool, row[20]),
+            expires_at=cast(datetime, row[21]),
+            created_at=cast(datetime, row[22]),
+            updated_at=cast(datetime, row[23]),
+        )

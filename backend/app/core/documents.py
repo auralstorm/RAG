@@ -5,7 +5,7 @@ from contextlib import asynccontextmanager
 
 from psycopg import Error
 
-from app.adapters.object_storage import open_s3_client
+from app.adapters.object_storage import open_document_object_store
 from app.adapters.postgres import postgres_transaction
 from app.core.config import Settings
 from app.modules.documents.application.management import DocumentService
@@ -30,7 +30,7 @@ def create_document_service(settings: Settings, rbac: RbacService | None) -> Doc
             raise DocumentUnavailable() from error
 
     def storage():
-        return open_s3_client(settings)
+        return open_document_object_store(settings)
 
     return DocumentService(
         transaction,

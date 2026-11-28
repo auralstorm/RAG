@@ -22,6 +22,7 @@ interface DocumentUploadDrawerProps {
   readonly uploadDocument: (
     file: File,
     signal: AbortSignal,
+    onProgress?: (percent: number) => void,
   ) => Promise<DocumentUploadResponse>;
 }
 
@@ -46,7 +47,9 @@ export function DocumentUploadDrawer({
 
       const controller = new AbortController();
       trackUpload(controller);
-      void uploadDocument(file, controller.signal)
+      void uploadDocument(file, controller.signal, (percent) => {
+        options.onProgress?.({ percent });
+      })
         .then((result) => {
           if (controller.signal.aborted) return;
           options.onSuccess?.(result);
@@ -84,7 +87,7 @@ export function DocumentUploadDrawer({
           type="info"
           showIcon
           title="支持 Markdown、PDF、DOCX"
-          description="选择或拖拽文件后会逐个上传，并创建对应的入库任务。可在文档列表查看处理状态。"
+          description="分片失败会自动重试；网络中断后重新选择同一文件可继续未完成的上传。上传完成后会创建入库任务。"
         />
         <Upload.Dragger
           accept=".md,.markdown,.pdf,.docx"
