@@ -1,5 +1,4 @@
 import {
-  App as AntdApp,
   Alert,
   Button,
   Empty,
@@ -12,43 +11,16 @@ import {
   Tag,
   Typography,
 } from 'antd';
-import { useEffect, useRef, useState } from 'react';
 
-import { businessClient } from '@admin/api/businessClient';
-import { useSessionState } from '@admin/app/session';
-import {
-  HttpError,
-  type GrantView,
-  type RoleView,
-} from '@enterprise-rag/api-client';
+import type { GrantView } from '@enterprise-rag/api-client';
 
 import type { GrantFormValues } from '../knowledgeBaseForms';
+import { useKnowledgePermissions } from '../useKnowledgePermissions';
 
-type DeniedStatus = 401 | 403;
 type Application = GrantView['application'];
 
 interface KnowledgeBasePermissionsProps {
   readonly knowledgeBaseId: string;
-}
-
-type PermissionSnapshot =
-  | {
-      readonly key: string;
-      readonly status: 'ready';
-      readonly roles: readonly RoleView[];
-      readonly grants: readonly GrantView[];
-    }
-  | {
-      readonly key: string;
-      readonly status: 'error';
-      readonly accessDenied?: DeniedStatus;
-    };
-
-function deniedStatus(error: unknown): DeniedStatus | undefined {
-  return error instanceof HttpError &&
-    (error.status === 401 || error.status === 403)
-    ? error.status
-    : undefined;
 }
 
 function principalTypeLabel(type: GrantView['grant']['principal_type']) {
@@ -66,143 +38,20 @@ function principalTypeLabel(type: GrantView['grant']['principal_type']) {
 export function KnowledgeBasePermissions({
   knowledgeBaseId,
 }: KnowledgeBasePermissionsProps) {
-  const session = useSessionState();
-  const policyVersion =
-    session.status === 'authenticated'
-      ? session.authorization.policyVersion
-      : undefined;
-  const permissionCodes =
-    session.status === 'authenticated'
-      ? session.authorization.permissionCodes
-      : [];
-  const canManageAcl = permissionCodes.includes('acl.manage');
-  const [revision, setRevision] = useState(0);
-  const [snapshot, setSnapshot] = useState<PermissionSnapshot>();
-  const [denied, setDenied] = useState<DeniedStatus>();
-  const [busy, setBusy] = useState(false);
-  const [application, setApplication] = useState<Application>('chat');
-  const pending = useRef(false);
-  const active = useRef(false);
-  const mutation = useRef<AbortController | null>(null);
+  const {
+    grants,
+    loadState,
+    accessDenied,
+    busy,
+    setApplication,
+    canManageAcl,
+    assignableRoles,
+    rolesById,
+    refresh,
+    submitGrant,
+    revokeGrant,
+  } = useKnowledgePermissions(knowledgeBaseId);
   const [form] = Form.useForm<GrantFormValues>();
-  const { message } = AntdApp.useApp();
-  const requestKey = JSON.stringify([knowledgeBaseId, revision]);
-  const current = snapshot?.key === requestKey ? snapshot : undefined;
-  const loadState = current?.status ?? 'loading';
-  const accessDenied =
-    denied ?? (current?.status === 'error' ? current.accessDenied : undefined);
-
-  useEffect(() => {
-    active.current = true;
-    return () => {
-      active.current = false;
-      mutation.current?.abort();
-    };
-  }, []);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    void Promise.all([
-      businessClient.knowledgeAccess.grants(knowledgeBaseId, controller.signal),
-      businessClient.roles.list(controller.signal),
-    ])
-      .then(([grants, roles]) => {
-        if (controller.signal.aborted) return;
-        setSnapshot({ key: requestKey, status: 'ready', grants, roles });
-      })
-      .catch((error: unknown) => {
-        if (controller.signal.aborted) return;
-        const denied = deniedStatus(error);
-        setSnapshot({
-          key: requestKey,
-          status: 'error',
-          ...(denied ? { accessDenied: denied } : {}),
-        });
-      });
-    return () => controller.abort();
-  }, [knowledgeBaseId, requestKey, revision]);
-
-  const grants = current?.status === 'ready' ? current.grants : [];
-  const roles = current?.status === 'ready' ? current.roles : [];
-
-  const rolesById = new Map(roles.map((item) => [item.role.id, item.role]));
-  const grantedRoleIds = new Set(
-    grants
-      .filter((item) => item.application === application)
-      .map((item) => item.grant)
-      .filter((grant) => grant.principal_type === 'ROLE')
-      .map((grant) => grant.principal_id),
-  );
-  const assignableRoles = roles.filter(
-    (item) =>
-      (application === 'chat' || item.permission_codes.includes('kb.read')) &&
-      !grantedRoleIds.has(item.role.id),
-  );
-
-  async function submitGrant(values: GrantFormValues) {
-    if (pending.current || !canManageAcl || !policyVersion) return;
-    pending.current = true;
-    const controller = new AbortController();
-    mutation.current = controller;
-    setBusy(true);
-    try {
-      await businessClient.knowledgeAccess.put(
-        knowledgeBaseId,
-        {
-          expected_policy_version: policyVersion,
-          confirm: true,
-          application: values.application,
-          principal_type: 'ROLE',
-          principal_id: values.roleId,
-          permission: 'READ',
-        },
-        controller.signal,
-      );
-      if (!active.current) return;
-      form.resetFields(['roleId']);
-      setRevision((value) => value + 1);
-      message.success('已添加知识库读取授权');
-    } catch (error) {
-      if (!active.current) return;
-      const denied = deniedStatus(error);
-      if (denied) setDenied(denied);
-      if (error instanceof HttpError && error.status === 409)
-        setRevision((value) => value + 1);
-    } finally {
-      pending.current = false;
-      mutation.current = null;
-      if (active.current) setBusy(false);
-    }
-  }
-
-  async function revokeGrant(grant: GrantView['grant']) {
-    if (pending.current || !canManageAcl || !policyVersion) return;
-    pending.current = true;
-    const controller = new AbortController();
-    mutation.current = controller;
-    setBusy(true);
-    try {
-      await businessClient.knowledgeAccess.revoke(
-        knowledgeBaseId,
-        grant.id,
-        { expected_policy_version: policyVersion, confirm: true },
-        controller.signal,
-      );
-      if (!active.current) return;
-      setRevision((value) => value + 1);
-      message.success('已撤销知识库授权');
-    } catch (error) {
-      if (!active.current) return;
-      const denied = deniedStatus(error);
-      if (denied) setDenied(denied);
-      if (error instanceof HttpError && error.status === 409)
-        setRevision((value) => value + 1);
-    } finally {
-      pending.current = false;
-      mutation.current = null;
-      if (active.current) setBusy(false);
-    }
-  }
 
   if (accessDenied)
     return (
@@ -297,7 +146,9 @@ export function KnowledgeBasePermissions({
           form={form}
           layout="inline"
           initialValues={{ application: 'chat' }}
-          onFinish={(values) => void submitGrant(values)}
+          onFinish={(values) =>
+            void submitGrant(values).then(() => form.resetFields(['roleId']))
+          }
         >
           <Form.Item
             label="应用"
@@ -373,9 +224,7 @@ export function KnowledgeBasePermissions({
               }
             >
               {loadState === 'error' ? (
-                <Button onClick={() => setRevision((value) => value + 1)}>
-                  重试
-                </Button>
+                <Button onClick={refresh}>重试</Button>
               ) : null}
             </Empty>
           ),
