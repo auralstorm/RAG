@@ -123,6 +123,7 @@ function renderWithPermissions(
 }
 
 beforeEach(() => {
+  vi.useRealTimers();
   vi.clearAllMocks();
   businessClient.documents.list.mockResolvedValue({
     items: [document],
@@ -256,4 +257,65 @@ it('aborts uploads and hides documents immediately after permissions are revoked
     screen.queryByText('文档已上传，待处理任务已创建'),
   ).not.toBeInTheDocument();
   expect(businessClient.documents.list).toHaveBeenCalledTimes(1);
+});
+
+it('refreshes active jobs and shows terminal failure and retry details', async () => {
+  const completed: DocumentAdminView = {
+    ...document,
+    version: { ...document.version, status: 'FAILED' },
+    ingestion_job: {
+      ...document.ingestion_job,
+      status: 'FAILED',
+      retry_count: 2,
+      failure: {
+        schema_version: '1.0',
+        code: 'PARSER_FAILED',
+        message: '无法读取文档内容',
+        retryable: false,
+        outcome_unknown: false,
+      },
+      finished_at: '2026-11-27T00:00:05Z',
+    },
+  };
+  businessClient.documents.list
+    .mockResolvedValueOnce({
+      items: [document],
+      total: 1,
+      page: 1,
+      page_size: 20,
+    } satisfies DocumentPageResponse)
+    .mockResolvedValueOnce({
+      items: [completed],
+      total: 1,
+      page: 1,
+      page_size: 20,
+    } satisfies DocumentPageResponse);
+  vi.useFakeTimers();
+
+  const { unmount } = renderWithPermissions(
+    <KnowledgeDocuments knowledgeBaseId={document.document.kb_id} />,
+    ['kb.read', 'document.read'],
+  );
+
+  await act(async () => {
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+  expect(screen.getByText('向量化中')).toBeInTheDocument();
+
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(3_000);
+  });
+
+  expect(businessClient.documents.list).toHaveBeenCalledTimes(2);
+  expect(screen.getAllByText('处理失败')).toHaveLength(2);
+  expect(screen.getByText('已重试 2/3 次')).toBeInTheDocument();
+  expect(screen.getByText('无法读取文档内容')).toBeInTheDocument();
+
+  await act(async () => {
+    vi.advanceTimersByTime(6_000);
+  });
+  expect(businessClient.documents.list).toHaveBeenCalledTimes(2);
+  unmount();
+  vi.useRealTimers();
 });

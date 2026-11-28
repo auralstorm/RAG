@@ -24,6 +24,7 @@ import type {
 } from '@enterprise-rag/api-client';
 
 const PAGE_SIZE = 20;
+const ACTIVE_JOB_POLL_INTERVAL_MS = 3_000;
 
 const VERSION_STATUS: Record<
   DocumentAdminView['version']['status'],
@@ -142,6 +143,11 @@ function KnowledgeDocumentList({
     snapshot?.knowledgeBaseId === knowledgeBaseId ? snapshot.total : 0;
   const currentPage =
     pageState.knowledgeBaseId === knowledgeBaseId ? pageState.page : 1;
+  const hasActiveJobs = items.some(
+    (item) =>
+      item.ingestion_job.status === 'QUEUED' ||
+      item.ingestion_job.status === 'RUNNING',
+  );
   const [refreshing, setRefreshing] = useState(false);
   const [failedKnowledgeBaseId, setFailedKnowledgeBaseId] = useState<string>();
   const loadError = failedKnowledgeBaseId === knowledgeBaseId;
@@ -195,6 +201,17 @@ function KnowledgeDocumentList({
       listController.current = undefined;
     };
   }, [load]);
+
+  useEffect(() => {
+    if (!hasActiveJobs) return;
+    // Refresh the current KB page while work is active and release the timer
+    // on scope changes or unmount to avoid polling a stale resource.
+    const intervalId = window.setInterval(
+      () => load(currentPage),
+      ACTIVE_JOB_POLL_INTERVAL_MS,
+    );
+    return () => window.clearInterval(intervalId);
+  }, [currentPage, hasActiveJobs, load]);
 
   useEffect(
     () => () => {
@@ -293,9 +310,26 @@ function KnowledgeDocumentList({
               ? `${INGESTION_STAGE[job.stage]}中`
               : status.label;
           return (
-            <Tag color={status.color} title={job.failure?.message}>
-              {label}
-            </Tag>
+            <Space orientation="vertical" size={0}>
+              <Tag color={status.color} title={job.failure?.message}>
+                {label}
+              </Tag>
+              {job.retry_count > 0 ? (
+                <Typography.Text type="secondary">
+                  已重试 {job.retry_count}/{job.max_retries} 次
+                </Typography.Text>
+              ) : null}
+              {job.failure ? (
+                <Typography.Text
+                  type="danger"
+                  title={`${job.failure.code}: ${job.failure.message}`}
+                  ellipsis
+                  style={{ maxWidth: 240 }}
+                >
+                  {job.failure.message}
+                </Typography.Text>
+              ) : null}
+            </Space>
           );
         },
       },

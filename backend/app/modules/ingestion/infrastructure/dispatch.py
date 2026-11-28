@@ -9,7 +9,9 @@ from psycopg.rows import DictRow, dict_row
 
 from app.adapters.postgres import postgres_conninfo
 from app.core.config import Settings
+from app.modules.documents.domain.contracts import DocumentVersion, DocumentVersionStatus
 from app.modules.ingestion.domain.contracts import IngestionFailure, IngestionJobClaim, IngestionJobType, IngestionStage
+from app.modules.ingestion.domain.lifecycle import VERSION_TRANSITIONS, advance_document_version
 
 type QueueName = Literal["ingestion", "evaluation", "cleanup"]
 
@@ -126,9 +128,35 @@ class IngestionDispatchRepository:
             return True
 
     def claim_job(self, job_id: UUID, generation: int, *, lease_seconds: int) -> IngestionJobClaim | None:
-        """Claim only the current queued generation; duplicate and stale messages are no-ops."""
+        """Claim one current generation and move its version into parsing atomically."""
         lease_token = uuid4()
         with _connect_dict(self.conninfo) as connection, connection.transaction():
+            candidate = connection.execute(
+                """SELECT job_type,stage,document_version_id FROM ingestion_jobs
+                   WHERE id=%s AND status='QUEUED' AND retry_count=%s FOR UPDATE""",
+                (job_id, generation),
+            ).fetchone()
+            if candidate is None:
+                return None
+            if candidate["job_type"] in {IngestionJobType.INGEST.value, IngestionJobType.REPROCESS.value} and (
+                candidate["stage"] == IngestionStage.PARSING.value
+            ):
+                version = self._read_document_version(connection, UUID(str(candidate["document_version_id"])))
+                if version.status in {DocumentVersionStatus.UPLOADED, DocumentVersionStatus.FAILED}:
+                    self._transition_document_version(connection, version, DocumentVersionStatus.PARSING)
+                elif version.status is not DocumentVersionStatus.PARSING:
+                    self._fail_queued_job(
+                        connection,
+                        job_id,
+                        IngestionFailure(
+                            code="DOCUMENT_VERSION_STATE_CONFLICT",
+                            message="文档版本状态与入库任务不一致，任务已停止以避免覆盖有效内容。",
+                            retryable=False,
+                            outcome_unknown=False,
+                        ),
+                        mark_version_failed=False,
+                    )
+                    return None
             row = connection.execute(
                 """UPDATE ingestion_jobs
                    SET status='RUNNING',
@@ -225,6 +253,7 @@ class IngestionDispatchRepository:
             )
             return "RETRIED"
 
+        self._mark_version_failed(connection, job.id)
         connection.execute(
             """UPDATE ingestion_jobs SET status='FAILED',failure_code=%s,failure_message=%s,
                failure_retryable=%s,failure_outcome_unknown=%s,lease_token=NULL,lease_expires_at=NULL,
@@ -279,14 +308,23 @@ class IngestionDispatchRepository:
                     recovered.append(job_id)
         return tuple(recovered)
 
-    @staticmethod
-    def _fail_queued_job(connection: Connection[DictRow], job_id: UUID, failure: IngestionFailure) -> None:
+    @classmethod
+    def _fail_queued_job(
+        cls,
+        connection: Connection[DictRow],
+        job_id: UUID,
+        failure: IngestionFailure,
+        *,
+        mark_version_failed: bool = True,
+    ) -> None:
         row = connection.execute(
             """SELECT stage,retry_count,status FROM ingestion_jobs WHERE id=%s FOR UPDATE""",
             (job_id,),
         ).fetchone()
         if row is None or row["status"] != "QUEUED":
             return
+        if mark_version_failed:
+            cls._mark_version_failed(connection, job_id)
         connection.execute(
             """UPDATE ingestion_jobs SET status='FAILED',failure_code=%s,failure_message=%s,
                failure_retryable=%s,failure_outcome_unknown=%s,
@@ -297,6 +335,68 @@ class IngestionDispatchRepository:
         IngestionDispatchRepository._append_failure_event(
             connection, job_id, str(row["stage"]), "FAILED", int(row["retry_count"]) + 1, failure
         )
+
+    @staticmethod
+    def _read_document_version(connection: Connection[DictRow], version_id: UUID) -> DocumentVersion:
+        """Load only public version facts; object keys and payloads stay in storage."""
+        row = connection.execute(
+            """SELECT '1.0' AS schema_version,id AS document_version_id,document_id,kb_id,
+                      version AS document_version,status,mime_type,file_size,file_hash,pipeline_version,
+                      parser_name,parser_version,chunking_config_version,created_at,updated_at,published_at
+               FROM document_versions WHERE id=%s FOR UPDATE""",
+            (version_id,),
+        ).fetchone()
+        if row is None:
+            raise RuntimeError("Ingestion job references a missing document version")
+        data = {key: row[key] for key in DocumentVersion.model_fields}
+        return DocumentVersion.model_validate(data)
+
+    @classmethod
+    def _transition_document_version(
+        cls,
+        connection: Connection[DictRow],
+        version: DocumentVersion,
+        target: DocumentVersionStatus,
+    ) -> DocumentVersion:
+        """Apply the shared domain transition with a compare-and-set SQL write."""
+        if version.status is target:
+            return version
+        transition_time = connection.execute("SELECT clock_timestamp() AS transition_at").fetchone()
+        if transition_time is None:
+            raise RuntimeError("Database transition clock is unavailable")
+        advanced = advance_document_version(version, target, now=transition_time["transition_at"])
+        cursor = connection.execute(
+            """UPDATE document_versions
+               SET status=%s,parser_name=%s,parser_version=%s,chunking_config_version=%s,updated_at=%s
+               WHERE id=%s AND status=%s""",
+            (
+                advanced.status.value,
+                advanced.parser_name,
+                advanced.parser_version,
+                advanced.chunking_config_version,
+                advanced.updated_at,
+                advanced.document_version_id,
+                version.status.value,
+            ),
+        )
+        if cursor.rowcount != 1:
+            raise RuntimeError("Document version changed during its locked lifecycle transition")
+        return advanced
+
+    @classmethod
+    def _mark_version_failed(cls, connection: Connection[DictRow], job_id: UUID) -> None:
+        """Keep a terminal ingestion failure visible without changing published history."""
+        row = connection.execute(
+            "SELECT document_version_id,job_type FROM ingestion_jobs WHERE id=%s",
+            (job_id,),
+        ).fetchone()
+        if row is None or row["job_type"] == IngestionJobType.DELETE.value:
+            return
+        version = cls._read_document_version(connection, UUID(str(row["document_version_id"])))
+        if version.status is DocumentVersionStatus.FAILED:
+            return
+        if DocumentVersionStatus.FAILED in VERSION_TRANSITIONS[version.status]:
+            cls._transition_document_version(connection, version, DocumentVersionStatus.FAILED)
 
     @staticmethod
     def _append_event(connection: Connection[DictRow], job_id: UUID, stage: str, event_type: str, attempt: int) -> None:

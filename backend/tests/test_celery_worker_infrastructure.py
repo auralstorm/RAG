@@ -4,9 +4,11 @@ import time
 from collections.abc import Generator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
+from datetime import datetime
 from threading import Event
 from typing import Any, BinaryIO, Literal, cast
 from urllib.parse import quote
+from uuid import uuid4
 
 import pytest
 from app.adapters.postgres import postgres_conninfo
@@ -93,6 +95,11 @@ def test_worker_claim_is_fenced_and_retry_adds_one_durable_generation(
 
     first_claim = repository.claim_job(first_message.job_id, 0, lease_seconds=60)
     assert first_claim is not None
+    with Connection.connect(postgres_conninfo(rbac.auth.settings)) as connection:
+        assert connection.execute(
+            "SELECT status FROM document_versions WHERE id=(SELECT document_version_id FROM ingestion_jobs WHERE id=%s)",
+            (first_message.job_id,),
+        ).fetchone() == ("PARSING",)
     assert repository.claim_job(first_message.job_id, 0, lease_seconds=60) is None
     assert repository.heartbeat(first_claim, lease_seconds=60)
 
@@ -162,6 +169,10 @@ def test_worker_claim_is_fenced_and_retry_adds_one_durable_generation(
             "SELECT status,retry_count,failure_code FROM ingestion_jobs WHERE id=%s",
             (first_message.job_id,),
         ).fetchone() == ("FAILED", 2, "SYNTHETIC_PERMANENT")
+        assert connection.execute(
+            "SELECT status FROM document_versions WHERE id=(SELECT document_version_id FROM ingestion_jobs WHERE id=%s)",
+            (first_message.job_id,),
+        ).fetchone() == ("FAILED",)
         assert connection.execute(
             "SELECT status,generation FROM ingestion_dispatch_outbox WHERE job_id=%s ORDER BY generation",
             (first_message.job_id,),
@@ -239,6 +250,80 @@ def test_lease_recovery_holds_the_job_lock_through_the_retry_transition(
         assert recovery.result(timeout=5) == (message.job_id,)
 
 
+def test_exhausted_dispatch_marks_job_and_uploaded_version_failed(
+    rbac: RbacFixture,
+    memory_object_store: MemoryObjectStore,
+) -> None:
+    job_id = upload(rbac)
+    repository = IngestionDispatchRepository(rbac.auth.settings)
+    message = repository.claim_outbox(limit=10, lease_seconds=30)[0]
+
+    assert repository.reschedule_publish(
+        message,
+        error_code="BROKER_PUBLISH_FAILED",
+        max_attempts=1,
+        retry_delay_seconds=0,
+    )
+
+    with Connection.connect(postgres_conninfo(rbac.auth.settings)) as connection:
+        assert connection.execute(
+            "SELECT status,failure_code FROM ingestion_jobs WHERE id=%s",
+            (job_id,),
+        ).fetchone() == ("FAILED", "TASK_DISPATCH_FAILED")
+        assert connection.execute(
+            "SELECT status FROM document_versions WHERE id=(SELECT document_version_id FROM ingestion_jobs WHERE id=%s)",
+            (job_id,),
+        ).fetchone() == ("FAILED",)
+        assert connection.execute(
+            "SELECT status FROM ingestion_dispatch_outbox WHERE job_id=%s",
+            (job_id,),
+        ).fetchone() == ("DEAD",)
+
+
+def test_claim_rejects_published_version_without_mutating_its_history(
+    rbac: RbacFixture,
+    memory_object_store: MemoryObjectStore,
+) -> None:
+    """A stale queued job must never turn a published version into a failure."""
+    job_id = upload(rbac)
+    with Connection.connect(postgres_conninfo(rbac.auth.settings)) as connection:
+        connection.execute(
+            """UPDATE document_versions
+               SET status='PUBLISHED',parser_name='integration-fixture',parser_version=%s,
+                   chunking_config_version=%s,published_at=clock_timestamp(),
+                   updated_at=clock_timestamp()+interval '1 millisecond'
+               WHERE id=(SELECT document_version_id FROM ingestion_jobs WHERE id=%s)""",
+            (str(uuid4()), str(uuid4()), job_id),
+        )
+        published_row = connection.execute(
+            "SELECT published_at FROM document_versions WHERE id=(SELECT document_version_id FROM ingestion_jobs WHERE id=%s)",
+            (job_id,),
+        ).fetchone()
+        assert published_row is not None
+        published_at = published_row[0]
+        assert isinstance(published_at, datetime)
+
+    repository = IngestionDispatchRepository(rbac.auth.settings)
+    message = repository.claim_outbox(limit=10, lease_seconds=30)[0]
+    assert repository.mark_published(message)
+
+    assert repository.claim_job(message.job_id, 0, lease_seconds=60) is None
+
+    with Connection.connect(postgres_conninfo(rbac.auth.settings)) as connection:
+        assert connection.execute(
+            "SELECT status,failure_code FROM ingestion_jobs WHERE id=%s",
+            (job_id,),
+        ).fetchone() == ("FAILED", "DOCUMENT_VERSION_STATE_CONFLICT")
+        assert connection.execute(
+            "SELECT status,published_at FROM document_versions WHERE id=(SELECT document_version_id FROM ingestion_jobs WHERE id=%s)",
+            (job_id,),
+        ).fetchone() == ("PUBLISHED", published_at)
+        assert connection.execute(
+            "SELECT event_type FROM ingestion_job_events WHERE job_id=%s ORDER BY sequence_no",
+            (job_id,),
+        ).fetchall() == [("FAILED",)]
+
+
 def test_committed_outbox_reaches_celery_worker_and_duplicate_delivery_is_a_noop(
     rbac: RbacFixture,
     memory_object_store: MemoryObjectStore,
@@ -270,13 +355,16 @@ def test_committed_outbox_reaches_celery_worker_and_duplicate_delivery_is_a_noop
         while time.monotonic() < deadline:
             with Connection.connect(postgres_conninfo(settings)) as connection:
                 row = connection.execute(
-                    "SELECT status,failure_code FROM ingestion_jobs WHERE id=%s",
+                    """SELECT j.status,j.failure_code,v.status
+                       FROM ingestion_jobs j JOIN document_versions v ON v.id=j.document_version_id
+                       WHERE j.id=%s""",
                     (job_id,),
                 ).fetchone()
             assert row is not None
             status = str(row[0])
             if status == "FAILED":
                 assert row[1] == "INGESTION_PIPELINE_NOT_CONFIGURED"
+                assert row[2] == "FAILED"
                 break
             time.sleep(0.1)
         assert status == "FAILED"
