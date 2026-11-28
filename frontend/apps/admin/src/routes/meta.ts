@@ -74,6 +74,45 @@ export const routes: AppRouteMeta[] = [
       },
     ],
   },
+  {
+    path: '/system-management',
+    name: '系统管理',
+    icon: 'setting',
+    routes: [
+      {
+        path: '',
+        redirect: '/system-management/users',
+      },
+      {
+        path: '/system-management/users',
+        name: '用户管理',
+        icon: 'user',
+        access: 'user.read',
+        lazy: () => import('@admin/pages/systemManagement/UserManagementPage'),
+      },
+      {
+        path: '/system-management/roles',
+        name: '角色管理',
+        icon: 'idcard',
+        access: 'role.read',
+        lazy: () => import('@admin/pages/systemManagement/RoleManagementPage'),
+      },
+      {
+        path: '/system-management/departments',
+        name: '部门管理',
+        icon: 'unorderedList',
+        access: 'employee.read',
+        lazy: () => import('@admin/pages/systemManagement/DepartmentManagementPage'),
+      },
+      {
+        path: '/system-management/menus',
+        name: '菜单管理',
+        icon: 'appstore',
+        access: 'role.read',
+        lazy: () => import('@admin/pages/systemManagement/MenuManagementPage'),
+      },
+    ],
+  },
   { path: '/', redirect: '/dashboard' },
   {
     path: '/*',

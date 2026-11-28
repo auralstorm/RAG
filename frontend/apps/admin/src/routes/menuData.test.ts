@@ -23,6 +23,21 @@ const routes: AppRouteMeta[] = [
     ],
   },
   {
+    path: '/system-management',
+    name: '系统管理',
+    icon: 'setting',
+    routes: [
+      { path: '/system-management/users', name: '用户管理', access: 'user.read' },
+      { path: '/system-management/roles', name: '角色管理', access: 'role.read' },
+      {
+        path: '/system-management/departments',
+        name: '部门管理',
+        access: 'employee.read',
+      },
+      { path: '/system-management/menus', name: '菜单管理', access: 'role.read' },
+    ],
+  },
+  {
     path: '/knowledge-bases/:knowledgeBaseId',
     access: 'kb.read',
     hideInMenu: true,
@@ -46,6 +61,9 @@ describe('buildMenuData', () => {
         'provider.read': true,
         'model.read': true,
         'kb.read': true,
+        'user.read': true,
+        'role.read': true,
+        'employee.read': true,
       }),
     ).toEqual([
       { path: '/dashboard', name: '仪表盘', icon: undefined },
@@ -67,10 +85,44 @@ describe('buildMenuData', () => {
         ],
       },
       {
+        path: '/system-management',
+        name: '系统管理',
+        icon: resolveIcon('setting'),
+        children: [
+          { path: '/system-management/users', name: '用户管理', icon: undefined },
+          { path: '/system-management/roles', name: '角色管理', icon: undefined },
+          { path: '/system-management/departments', name: '部门管理', icon: undefined },
+          { path: '/system-management/menus', name: '菜单管理', icon: undefined },
+        ],
+      },
+      {
         path: '/knowledge-bases',
         name: '知识库',
         icon: resolveIcon('read'),
       },
     ]);
+  });
+
+  it('hides the system management group when none of its children are allowed', () => {
+    expect(buildMenuData(routes, { 'dashboard.read': true })).toEqual([
+      { path: '/dashboard', name: '仪表盘', icon: undefined },
+    ]);
+  });
+
+  it('keeps only system management pages allowed by the current permission snapshot', () => {
+    expect(
+      buildMenuData(routes, {
+        'user.read': true,
+        'employee.read': true,
+      }).find((item) => item.path === '/system-management'),
+    ).toEqual({
+      path: '/system-management',
+      name: '系统管理',
+      icon: resolveIcon('setting'),
+      children: [
+        { path: '/system-management/users', name: '用户管理', icon: undefined },
+        { path: '/system-management/departments', name: '部门管理', icon: undefined },
+      ],
+    });
   });
 });

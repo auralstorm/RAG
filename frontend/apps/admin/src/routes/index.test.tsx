@@ -160,4 +160,60 @@ describe('admin route permissions', () => {
       screen.queryByRole('button', { name: '新建知识库' }),
     ).not.toBeInTheDocument();
   });
+
+  it.each([
+    ['/system-management/users', 'user.read', '用户目录管理接口尚未接入'],
+    ['/system-management/roles', 'role.read', '角色页面尚未接入管理 API'],
+    ['/system-management/departments', 'employee.read', '部门目录与成员授权接口尚未接入'],
+    ['/system-management/menus', 'role.read', '当前菜单由前端路由元数据和服务端权限快照生成'],
+  ])('renders %s with its read permission', async (path, permission, status) => {
+    vi.stubGlobal('__APP_VERSION__', '0.1.0');
+    vi.stubGlobal('__REACT_VERSION__', '19.3.1');
+    vi.stubGlobal('__VITE_VERSION__', '8.3.6');
+    const router = createMemoryRouter(createAdminRoutes(), {
+      initialEntries: [path],
+    });
+    render(
+      <App
+        router={router}
+        session={{
+          status: 'authenticated',
+          subjectId: 'fixture-subject',
+          canAccessApplication: true,
+          authorization: {
+            policyVersion: 'p1',
+            permissionCodes: [permission],
+          },
+        }}
+      />,
+    );
+    expect(await screen.findByText(status)).toBeVisible();
+  });
+
+  it('denies direct access to user management without user.read', async () => {
+    vi.stubGlobal('__APP_VERSION__', '0.1.0');
+    vi.stubGlobal('__REACT_VERSION__', '19.3.1');
+    vi.stubGlobal('__VITE_VERSION__', '8.3.6');
+    const router = createMemoryRouter(createAdminRoutes(), {
+      initialEntries: ['/system-management/users'],
+    });
+    render(
+      <App
+        router={router}
+        session={{
+          status: 'authenticated',
+          subjectId: 'fixture-subject',
+          canAccessApplication: true,
+          authorization: {
+            policyVersion: 'p1',
+            permissionCodes: ['role.read'],
+          },
+        }}
+      />,
+    );
+    expect(
+      await screen.findByRole('heading', { name: '暂无访问权限' }),
+    ).toBeVisible();
+    expect(screen.queryByText('用户目录管理接口尚未接入')).not.toBeInTheDocument();
+  });
 });

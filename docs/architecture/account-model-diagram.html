@@ -262,6 +262,54 @@
       边界：后台角色不自动等价于知识内容访问权；Admin 入口也推不出某个 KB 的 MANAGE。撤权后不从缓存恢复；所有授权/撤权/角色变更写审计。
     </div>
   </section>
+
+  <section>
+    <h2>四、已确认的目标设计（尚未落地）</h2>
+    <p class="desc">用户、部门职责、应用入口、Admin 操作权限和知识库读取范围是独立关系；同一用户可属于并负责多个部门。</p>
+    <div class="er-grid">
+      <div class="entity gap">
+        <h3>User ↔ Department</h3>
+        <div class="etag">多对多成员关系</div>
+        <ul>
+          <li>一个 User 可属于多个部门</li>
+          <li>同一人可负责 HR、财务等多个部门</li>
+          <li>部门可设多位负责人/副负责人</li>
+        </ul>
+      </div>
+      <div class="entity gap">
+        <h3>部门管理范围</h3>
+        <div class="etag">职责绑定具体部门</div>
+        <ul>
+          <li>负责人只管理其负责部门</li>
+          <li>部门负责人可管理部门员工与 KB</li>
+          <li>跨部门操作必须有独立授权</li>
+        </ul>
+      </div>
+      <div class="entity gap">
+        <h3>部门 KnowledgeBase</h3>
+        <div class="etag">管理与检索分离</div>
+        <ul>
+          <li>创建时归属一个部门</li>
+          <li>部门成员可按策略获 Chat READ</li>
+          <li>管理能力不从 READ 推导</li>
+        </ul>
+      </div>
+      <div class="entity gap">
+        <h3>全公司内部共享</h3>
+        <div class="etag">显式 Chat READ Grant</div>
+        <ul>
+          <li>制度、入职指南可授权全体有效员工</li>
+          <li>不是匿名或互联网公开</li>
+          <li>员工档案、薪酬不得因此默认可见</li>
+        </ul>
+      </div>
+    </div>
+    <div class="relations">
+      <div class="rel"><code>身份入口</code>决定能否登录 Chat/Admin；<code>Role / Permission</code>决定登录 Admin 后能执行哪些操作。</div>
+      <div class="rel"><code>A — HR — 负责人</code> 与 <code>A — 财务 — 负责人</code> 是两条独立职责关系；A 不因此获得其他部门管理权。</div>
+      <div class="rel"><code>菜单显隐</code>只反映权限快照，不构成后端授权。Chat 检索范围由服务端合并当前有效的用户、部门和全公司 READ 授权。</div>
+    </div>
+  </section>
 </div>
 </body>
 </html>
