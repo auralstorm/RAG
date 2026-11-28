@@ -13,29 +13,35 @@ import {
 
 import type { ProviderAdminView } from '@enterprise-rag/api-client';
 
-import type { ProviderFormValues } from '../useProviderManagement';
+import { PROVIDER_TYPE_OPENAI_COMPATIBLE } from '../../registryMeta';
+import type { ProviderFormValues } from '../providerForms';
 
 import styles from './providerEditor.module.css';
+
+interface ProviderEditorProps {
+  readonly provider?: ProviderAdminView | undefined;
+  readonly busy: boolean;
+  readonly onSave: (values: ProviderFormValues) => Promise<void> | undefined;
+  readonly onClose: () => void;
+}
 
 export function ProviderEditor({
   provider,
   busy,
   onSave,
   onClose,
-}: {
-  readonly provider?: ProviderAdminView | undefined;
-  readonly busy: boolean;
-  readonly onSave: (values: ProviderFormValues) => Promise<void> | undefined;
-  readonly onClose: () => void;
-}) {
+}: ProviderEditorProps) {
   const [form] = Form.useForm<ProviderFormValues>();
   const providerTypeOptions: {
     label: string;
     value: string;
     disabled?: boolean;
   }[] = [
-    { label: 'OpenAI 兼容（当前支持）', value: 'openai_compatible' },
-    ...(provider && provider.provider_type !== 'openai_compatible'
+    {
+      label: 'OpenAI 兼容（当前支持）',
+      value: PROVIDER_TYPE_OPENAI_COMPATIBLE,
+    },
+    ...(provider && provider.provider_type !== PROVIDER_TYPE_OPENAI_COMPATIBLE
       ? [
           {
             label: `${provider.provider_type}（当前未支持）`,
@@ -79,9 +85,12 @@ export function ProviderEditor({
         preserve={false}
         disabled={busy}
         initialValues={{
-          ...provider,
-          provider_type: provider?.provider_type ?? 'openai_compatible',
+          name: provider?.name ?? '',
+          provider_type:
+            provider?.provider_type ?? PROVIDER_TYPE_OPENAI_COMPATIBLE,
+          base_url: provider?.base_url ?? '',
           timeout_seconds: provider?.timeout_seconds ?? 60,
+          remarks: provider?.remarks ?? '',
           clear_proxy: false,
           confirm: false,
         }}

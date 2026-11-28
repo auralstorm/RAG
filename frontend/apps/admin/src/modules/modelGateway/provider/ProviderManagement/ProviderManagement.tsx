@@ -12,14 +12,14 @@ import {
 
 import type { ProviderAdminView } from '@enterprise-rag/api-client';
 
+import {
+  STATUS_LABELS,
+  STATUS_VALUE_ENUM,
+  isActiveStatus,
+} from '../../registryMeta';
 import { ProviderEditor } from '../ProviderEditor';
+import type { ProviderListQuery } from '../useProviderList';
 import { useProviderManagement } from '../useProviderManagement';
-
-interface ProviderSearch {
-  readonly name?: string;
-  readonly provider_type?: string;
-  readonly status?: 'ACTIVE' | 'DISABLED';
-}
 
 export function ProviderManagement() {
   const management = useProviderManagement();
@@ -42,10 +42,7 @@ export function ProviderManagement() {
       dataIndex: 'status',
       width: 100,
       valueType: 'select',
-      valueEnum: {
-        ACTIVE: { text: '启用', status: 'Success' },
-        DISABLED: { text: '停用', status: 'Default' },
-      },
+      valueEnum: STATUS_VALUE_ENUM,
     },
     {
       title: '服务地址',
@@ -122,7 +119,7 @@ export function ProviderManagement() {
               </Button>
               <Popconfirm
                 title={
-                  provider.status === 'ACTIVE'
+                  isActiveStatus(provider.status)
                     ? '停用此供应商？'
                     : '启用此供应商？'
                 }
@@ -133,7 +130,9 @@ export function ProviderManagement() {
                 onConfirm={() => management.changeStatus(provider)}
               >
                 <Button type="link" disabled={busy}>
-                  {provider.status === 'ACTIVE' ? '停用' : '启用'}
+                  {isActiveStatus(provider.status)
+                    ? STATUS_LABELS.DISABLED
+                    : STATUS_LABELS.ACTIVE}
                 </Button>
               </Popconfirm>
               <Popconfirm
@@ -170,7 +169,7 @@ export function ProviderManagement() {
 
   return (
     <>
-      <ProTable<ProviderAdminView, ProviderSearch>
+      <ProTable<ProviderAdminView, ProviderListQuery>
         rowKey="id"
         headerTitle="供应商列表"
         columns={columns}
@@ -243,7 +242,11 @@ export function ProviderManagement() {
               description={
                 state.status === 'error' ? '列表加载失败。' : '暂无供应商配置。'
               }
-            />
+            >
+              {state.status === 'error' ? (
+                <Button onClick={() => management.refresh()}>重试</Button>
+              ) : null}
+            </Empty>
           ),
         }}
       />

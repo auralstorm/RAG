@@ -19,8 +19,14 @@ import type {
   ProviderAdminView,
 } from '@enterprise-rag/api-client';
 
+import {
+  PROVIDER_TYPE_OPENAI_COMPATIBLE,
+  STATUS_ACTIVE,
+  STATUS_DISABLED,
+  isActiveStatus,
+} from '../../registryMeta';
+import type { ModelFormValues } from '../modelForms';
 import { MODEL_TYPE_OPTIONS, modelTypeFor, type ModelType } from '../modelMeta';
-import type { ModelFormValues } from '../useModelManagement';
 
 import styles from './modelEditor.module.css';
 
@@ -69,7 +75,7 @@ function defaultValues(
     vendor_model_key: '',
     display_name: '',
     model_type: 'llm',
-    status: 'ACTIVE',
+    status: STATUS_ACTIVE,
     supports_streaming: true,
     supports_function_call: false,
     supports_json_mode: false,
@@ -99,7 +105,7 @@ export function ModelEditor({
   const editorProviderOptions = model
     ? providers.filter(
         (provider) =>
-          provider.status === 'ACTIVE' || provider.id === editorProviderId,
+          isActiveStatus(provider.status) || provider.id === editorProviderId,
       )
     : activeProviders;
 
@@ -226,10 +232,9 @@ export function ModelEditor({
                 placeholder="选择已启用的供应商"
                 options={editorProviderOptions.map((provider) => ({
                   value: provider.id,
-                  label:
-                    provider.status === 'ACTIVE'
-                      ? provider.name
-                      : `${provider.name}（已停用）`,
+                  label: isActiveStatus(provider.status)
+                    ? provider.name
+                    : `${provider.name}（已停用）`,
                 }))}
               />
             </Form.Item>
@@ -237,7 +242,8 @@ export function ModelEditor({
               <Alert
                 className={`${styles.providerSummary ?? ''} ${styles.fullWidth ?? ''}`}
                 type={
-                  editorProvider.provider_type === 'openai_compatible'
+                  editorProvider.provider_type ===
+                  PROVIDER_TYPE_OPENAI_COMPATIBLE
                     ? 'info'
                     : 'warning'
                 }
@@ -252,11 +258,12 @@ export function ModelEditor({
                           ? '凭据已配置'
                           : '未配置凭据'}
                       </Tag>
-                      {editorProvider.status === 'ACTIVE' ? null : (
+                      {isActiveStatus(editorProvider.status) ? null : (
                         <Tag color="default">供应商已停用</Tag>
                       )}
                     </Space>
-                    {editorProvider.provider_type !== 'openai_compatible' ? (
+                    {editorProvider.provider_type !==
+                    PROVIDER_TYPE_OPENAI_COMPATIBLE ? (
                       <Typography.Text type="warning">
                         当前没有此供应商类型的模型调用适配器。
                       </Typography.Text>
@@ -334,10 +341,10 @@ export function ModelEditor({
               getValueProps={(
                 status: ModelFormValues['status'] | undefined,
               ) => ({
-                checked: status === 'ACTIVE',
+                checked: status === STATUS_ACTIVE,
               })}
               getValueFromEvent={(checked: boolean) =>
-                checked ? 'ACTIVE' : 'DISABLED'
+                checked ? STATUS_ACTIVE : STATUS_DISABLED
               }
             >
               <Switch

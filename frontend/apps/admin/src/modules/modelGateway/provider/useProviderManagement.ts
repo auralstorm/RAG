@@ -5,23 +5,17 @@ import { useSessionState } from '@admin/app/session';
 import {
   HttpError,
   type ProviderAdminView,
-  type CreateProvider,
   type UpdateProvider,
 } from '@enterprise-rag/api-client';
 
-import { useProviderList, type ProviderListQuery } from './useProviderList';
+import { toggleStatus } from '../registryMeta';
 
-export interface ProviderFormValues {
-  readonly name: string;
-  readonly provider_type: string;
-  readonly base_url: string;
-  readonly timeout_seconds: number;
-  readonly remarks?: string;
-  readonly credential?: string | undefined;
-  readonly proxy_url?: string | undefined;
-  readonly clear_proxy?: boolean;
-  readonly confirm: boolean;
-}
+import type { ProviderFormValues } from './providerForms';
+import {
+  buildProviderCreatePayload,
+  buildProviderUpdatePayload,
+} from './providerPayload';
+import { useProviderList, type ProviderListQuery } from './useProviderList';
 
 export function useProviderManagement() {
   const session = useSessionState();
@@ -81,7 +75,6 @@ export function useProviderManagement() {
       refresh();
     } catch (error) {
       if (!active.current) return;
-      setEditor(null);
       if (
         error instanceof HttpError &&
         (error.status === 401 || error.status === 403)
@@ -97,30 +90,18 @@ export function useProviderManagement() {
 
   function save(values: ProviderFormValues) {
     if (!policyVersion || !canManage || !editor || !values.confirm) return;
-    const common: CreateProvider = {
-      name: values.name.trim(),
-      provider_type: values.provider_type,
-      base_url: values.base_url,
-      timeout_seconds: values.timeout_seconds,
-      remarks: values.remarks ?? '',
-      expected_policy_version: policyVersion,
-      confirm: true,
-      ...(values.credential ? { credential: values.credential } : {}),
-      ...(values.proxy_url ? { proxy_url: values.proxy_url } : {}),
-    };
     const provider = editor.provider;
     return write((signal) =>
       provider
         ? businessClient.providers.update(
             provider.id,
-            {
-              ...common,
-              expected_config_version: provider.config_version,
-              clear_proxy: values.clear_proxy ?? false,
-            },
+            buildProviderUpdatePayload(values, provider, policyVersion),
             signal,
           )
-        : businessClient.providers.create(common, signal),
+        : businessClient.providers.create(
+            buildProviderCreatePayload(values, policyVersion),
+            signal,
+          ),
     );
   }
 
@@ -131,7 +112,7 @@ export function useProviderManagement() {
       expected_config_version: provider.config_version,
       confirm: true,
       clear_proxy: false,
-      status: provider.status === 'ACTIVE' ? 'DISABLED' : 'ACTIVE',
+      status: toggleStatus(provider.status),
     };
     return write((signal) =>
       businessClient.providers.update(provider.id, payload, signal),

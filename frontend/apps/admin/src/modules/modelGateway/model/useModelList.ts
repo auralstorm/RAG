@@ -49,6 +49,7 @@ export interface ModelListState {
   readonly items: readonly ModelAdminView[];
   readonly total: number;
   readonly loading: boolean;
+  readonly error: boolean;
   readonly accessDenied?: DeniedStatus;
 }
 
@@ -65,6 +66,7 @@ export function useModelList(
     readonly queryKey: string;
     readonly items: readonly ModelAdminView[];
     readonly total: number;
+    readonly error: boolean;
     readonly accessDenied?: DeniedStatus;
   }>();
 
@@ -79,6 +81,7 @@ export function useModelList(
           queryKey,
           items: result.items,
           total: result.total,
+          error: false,
         });
       })
       .catch((error: unknown) => {
@@ -88,6 +91,7 @@ export function useModelList(
           queryKey,
           items: [],
           total: 0,
+          error: denied === undefined,
           ...(denied === undefined ? {} : { accessDenied: denied }),
         });
       });
@@ -100,6 +104,7 @@ export function useModelList(
     items: current?.items ?? [],
     total: current?.total ?? 0,
     loading: queryKey !== null && current === undefined,
+    error: current?.error ?? false,
     ...(current?.accessDenied === undefined
       ? {}
       : { accessDenied: current.accessDenied }),

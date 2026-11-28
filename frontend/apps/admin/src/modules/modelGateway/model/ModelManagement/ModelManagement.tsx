@@ -2,6 +2,7 @@ import { PlusOutlined, ReloadOutlined } from '@ant-design/icons';
 import { ProTable, type ProColumns } from '@ant-design/pro-components/table';
 import {
   Button,
+  Empty,
   Flex,
   Grid,
   Popconfirm,
@@ -14,6 +15,11 @@ import {
 
 import type { ModelAdminView } from '@enterprise-rag/api-client';
 
+import {
+  STATUS_LABELS,
+  STATUS_TAG_COLORS,
+  isActiveStatus,
+} from '../../registryMeta';
 import { ModelEditor } from '../ModelEditor';
 import { MODEL_CAPABILITY_LABELS } from '../modelMeta';
 import { useModelManagement } from '../useModelManagement';
@@ -29,6 +35,7 @@ export function ModelManagement() {
     items,
     total,
     loading,
+    error,
     accessDenied,
     providerId,
     setProviderId,
@@ -81,8 +88,8 @@ export function ModelManagement() {
       dataIndex: 'status',
       width: 90,
       render: (_, model) => (
-        <Tag color={model.status === 'ACTIVE' ? 'success' : 'default'}>
-          {model.status === 'ACTIVE' ? '启用' : '停用'}
+        <Tag color={STATUS_TAG_COLORS[model.status]}>
+          {STATUS_LABELS[model.status]}
         </Tag>
       ),
     },
@@ -109,14 +116,14 @@ export function ModelManagement() {
             </Button>
             <Popconfirm
               title={
-                model.status === 'ACTIVE' ? '停用此模型？' : '启用此模型？'
+                isActiveStatus(model.status) ? '停用此模型？' : '启用此模型？'
               }
               okText="确认"
               cancelText="取消"
               onConfirm={() => changeStatus(model)}
             >
               <Button type="link" disabled={busy}>
-                {model.status === 'ACTIVE' ? '停用' : '启用'}
+                {isActiveStatus(model.status) ? '停用' : '启用'}
               </Button>
             </Popconfirm>
             <Popconfirm
@@ -218,7 +225,22 @@ export function ModelManagement() {
             : []),
         ]}
         locale={{
-          emptyText: providerId ? '暂无模型配置' : '请先选择或创建模型供应商',
+          emptyText: (
+            <Empty
+              image={Empty.PRESENTED_IMAGE_SIMPLE}
+              description={
+                error
+                  ? '列表加载失败。'
+                  : providerId
+                    ? '暂无模型配置'
+                    : '请先选择或创建模型供应商'
+              }
+            >
+              {error ? (
+                <Button onClick={management.refresh}>重试</Button>
+              ) : null}
+            </Empty>
+          ),
         }}
       />
       {editor !== null ? (

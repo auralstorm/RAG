@@ -3,12 +3,14 @@ import { useEffect, useState } from 'react';
 import { businessClient } from '@admin/api/businessClient';
 import { HttpError, type ProviderAdminView } from '@enterprise-rag/api-client';
 
+import type { RegistryStatus } from '../registryMeta';
+
 export interface ProviderListQuery {
   readonly page: number;
   readonly page_size: number;
   readonly name?: string;
   readonly provider_type?: string;
-  readonly status?: 'ACTIVE' | 'DISABLED';
+  readonly status?: RegistryStatus;
 }
 
 type ProviderListState =
