@@ -26,7 +26,6 @@ import { useState } from 'react';
 interface DepartmentRow {
   readonly id: string;
   readonly name: string;
-  readonly code: string;
   readonly parentName: string | null;
   readonly leaders: readonly string[];
   readonly memberCount: number;
@@ -46,7 +45,6 @@ const DEPARTMENT_COLUMNS: TableColumnsType<DepartmentRow> = [
       </Space>
     ),
   },
-  { title: '部门编码', dataIndex: 'code', width: 160 },
   {
     title: '上级部门',
     dataIndex: 'parentName',
@@ -109,7 +107,7 @@ export function DepartmentManagement() {
       <Space wrap style={{ marginBottom: 16 }}>
         <Input
           aria-label="搜索部门"
-          placeholder="搜索部门名称或编码"
+          placeholder="搜索部门名称"
           prefix={<SearchOutlined aria-hidden="true" />}
           style={{ width: 280 }}
           disabled
@@ -151,7 +149,7 @@ export function DepartmentManagement() {
             />
           ),
         }}
-        scroll={{ x: 1080 }}
+        scroll={{ x: 920 }}
       />
       <Drawer
         title="新建部门"
@@ -182,14 +180,6 @@ export function DepartmentManagement() {
             rules={[{ required: true, message: '请输入部门名称' }]}
           >
             <Input maxLength={128} placeholder="例如：人力资源部" />
-          </Form.Item>
-          <Form.Item
-            label="部门编码"
-            name="code"
-            rules={[{ required: true, message: '请输入部门编码' }]}
-            extra="用于系统内部识别，创建后应保持稳定。"
-          >
-            <Input maxLength={64} placeholder="例如：HR" />
           </Form.Item>
           <Form.Item label="上级部门" name="parentId">
             <Select
