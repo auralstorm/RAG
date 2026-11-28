@@ -7,6 +7,8 @@ from uuid import UUID
 from fastapi import APIRouter, Header, HTTPException, Query, Request, Response
 
 from app.api.audit_context import audit_context
+from app.api.errors import PublicHTTPException
+from app.api.schemas.common import ApiErrorEnvelope
 from app.modules.documents.api.schemas import (
     DocumentAdminView,
     DocumentPageResponse,
@@ -23,6 +25,7 @@ from app.modules.documents.application.management import (
     DocumentService,
     DocumentUploadRejected,
     DocumentUploadStartResult,
+    DocumentUploadTooLarge,
 )
 from app.modules.documents.domain.repository import (
     DocumentConflict,
@@ -36,6 +39,7 @@ from app.modules.iam.domain.sessions import Application, AuthenticationDenied, A
 from app.modules.ingestion.domain.contracts import IngestionJob
 
 ResultT = TypeVar("ResultT")
+DOCUMENT_TOO_LARGE_RESPONSE = {"model": ApiErrorEnvelope, "description": "文档大小超出限制"}
 
 
 def create_document_router(service: DocumentService | None, origins: Mapping[Application, list[str]]) -> APIRouter:
@@ -62,6 +66,8 @@ def create_document_router(service: DocumentService | None, origins: Mapping[App
             raise HTTPException(401) from None
         except AuthorizationDenied:
             raise HTTPException(403) from None
+        except DocumentUploadTooLarge:
+            raise PublicHTTPException(413, code="PAYLOAD_TOO_LARGE", message="文档大小超出限制") from None
         except DocumentUploadRejected:
             raise HTTPException(400) from None
         except DocumentConflict:
@@ -142,7 +148,10 @@ def create_document_router(service: DocumentService | None, origins: Mapping[App
         "/knowledge-bases/{kb_id}/documents",
         response_model=DocumentUploadResponse,
         status_code=201,
-        responses={200: {"model": DocumentUploadResponse, "description": "Existing document with identical content"}},
+        responses={
+            200: {"model": DocumentUploadResponse, "description": "Existing document with identical content"},
+            413: DOCUMENT_TOO_LARGE_RESPONSE,
+        },
         openapi_extra={
             "requestBody": {
                 "required": True,
@@ -200,7 +209,8 @@ def create_document_router(service: DocumentService | None, origins: Mapping[App
         response_model=DocumentUploadResponse,
         status_code=201,
         responses={
-            200: {"model": DocumentUploadResponse, "description": "Current document version has identical content"}
+            200: {"model": DocumentUploadResponse, "description": "Current document version has identical content"},
+            413: DOCUMENT_TOO_LARGE_RESPONSE,
         },
         openapi_extra={
             "requestBody": {
@@ -258,7 +268,10 @@ def create_document_router(service: DocumentService | None, origins: Mapping[App
         "/knowledge-bases/{kb_id}/document-upload-sessions",
         response_model=DocumentUploadStartResponse,
         status_code=201,
-        responses={200: {"model": DocumentUploadStartResponse, "description": "Existing content or idempotent retry"}},
+        responses={
+            200: {"model": DocumentUploadStartResponse, "description": "Existing content or idempotent retry"},
+            413: DOCUMENT_TOO_LARGE_RESPONSE,
+        },
     )
     async def start_document_upload(
         kb_id: UUID,
@@ -293,7 +306,10 @@ def create_document_router(service: DocumentService | None, origins: Mapping[App
         "/knowledge-bases/{kb_id}/documents/{document_id}/versions/upload-sessions",
         response_model=DocumentUploadStartResponse,
         status_code=201,
-        responses={200: {"model": DocumentUploadStartResponse, "description": "Current content or idempotent retry"}},
+        responses={
+            200: {"model": DocumentUploadStartResponse, "description": "Current content or idempotent retry"},
+            413: DOCUMENT_TOO_LARGE_RESPONSE,
+        },
     )
     async def start_document_version_upload(
         kb_id: UUID,
@@ -360,7 +376,10 @@ def create_document_router(service: DocumentService | None, origins: Mapping[App
         "/knowledge-bases/{kb_id}/document-upload-sessions/{session_id}/complete",
         response_model=DocumentUploadResponse,
         status_code=201,
-        responses={200: {"model": DocumentUploadResponse, "description": "Idempotent completion or duplicate content"}},
+        responses={
+            200: {"model": DocumentUploadResponse, "description": "Idempotent completion or duplicate content"},
+            413: DOCUMENT_TOO_LARGE_RESPONSE,
+        },
     )
     async def complete_document_upload(
         kb_id: UUID,

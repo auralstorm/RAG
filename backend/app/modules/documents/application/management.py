@@ -54,6 +54,10 @@ class DocumentUploadRejected(ValueError):
     """The upload does not satisfy the bounded file contract."""
 
 
+class DocumentUploadTooLarge(DocumentUploadRejected):
+    """The document exceeds the configured upload size limit."""
+
+
 class MultipartPartsIncomplete(DocumentUploadRejected):
     """The selected part manifest does not match the parts currently stored by S3."""
 
@@ -1078,7 +1082,7 @@ class DocumentService:
             for chunk in client.read_object_chunks(self.bucket, session.object_key, chunk_size=1_048_576):
                 size += len(chunk)
                 if size > self.max_upload_bytes:
-                    raise DocumentUploadRejected("File size is outside the allowed range")
+                    raise DocumentUploadTooLarge("File size is outside the allowed range")
                 digest.update(chunk)
             return digest.hexdigest(), size
 
@@ -1164,8 +1168,10 @@ class DocumentService:
         expected = self._MIME_BY_SUFFIX.get(suffix)
         if expected is None or mime_type not in {expected, "application/octet-stream"}:
             raise DocumentUploadRejected("File type is not allowed")
-        if content_length is not None and not 0 < content_length <= self.max_upload_bytes:
+        if content_length is not None and content_length <= 0:
             raise DocumentUploadRejected("File size is outside the allowed range")
+        if content_length is not None and content_length > self.max_upload_bytes:
+            raise DocumentUploadTooLarge("File size is outside the allowed range")
         return cast(DocumentMimeType, expected)
 
     async def _stage_body(self, body: AsyncIterator[bytes], content_length: int | None) -> tuple[Path, str, int]:
@@ -1179,7 +1185,7 @@ class DocumentService:
                     continue
                 size += len(chunk)
                 if size > self.max_upload_bytes:
-                    raise DocumentUploadRejected("File size is outside the allowed range")
+                    raise DocumentUploadTooLarge("File size is outside the allowed range")
                 digest.update(chunk)
                 await asyncio.to_thread(temporary.write, chunk)
             await asyncio.to_thread(temporary.flush)

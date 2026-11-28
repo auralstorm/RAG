@@ -224,6 +224,28 @@ it('uploads a selected file and reloads persisted documents after success', asyn
   );
 });
 
+it('shows the backend upload rejection message to the user', async () => {
+  businessClient.documents.upload.mockRejectedValue(
+    new Error('文档大小超出限制'),
+  );
+  const view = renderWithPermissions(
+    <KnowledgeDocuments knowledgeBaseId={document.document.kb_id} />,
+    MANAGE_PERMISSIONS,
+  );
+  await screen.findByText('员工手册.md');
+  fireEvent.click(screen.getByRole('button', { name: /上传文档/ }));
+  await screen.findByText('点击或拖拽文件到此处上传');
+  const input = view.baseElement.querySelector(
+    '.ant-drawer input[type="file"]',
+  );
+  if (!input) throw new Error('Upload file input is missing');
+  fireEvent.change(input, {
+    target: { files: [new File(['%PDF'], 'large-report.pdf', { type: 'application/pdf' })] },
+  });
+
+  expect(await screen.findByText('文档大小超出限制')).toBeInTheDocument();
+});
+
 it('uploads a replacement as a new version using the current version precondition', async () => {
   businessClient.documents.uploadVersion.mockResolvedValue({
     item: document,

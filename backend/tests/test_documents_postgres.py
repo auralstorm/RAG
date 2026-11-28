@@ -159,6 +159,8 @@ def start_upload_session(
     content: bytes,
     *,
     name: str = "guide.md",
+    mime_type: str = "text/markdown",
+    file_size: int | None = None,
     actor: str = "SUPER_ADMIN",
     idempotency_key: str | None = None,
 ):
@@ -171,8 +173,8 @@ def start_upload_session(
         },
         json={
             "title": name,
-            "mime_type": "text/markdown",
-            "file_size": len(content),
+            "mime_type": mime_type,
+            "file_size": len(content) if file_size is None else file_size,
             "file_hash": hashlib.sha256(content).hexdigest(),
         },
     )
@@ -228,6 +230,23 @@ def test_multipart_upload_session_verifies_content_before_creating_document(
     assert item["version"]["file_hash"] == hashlib.sha256(content).hexdigest()
     assert item["ingestion_job"]["status"] == "QUEUED"
     assert len(fake_object_store.objects) == 1
+    assert not fake_object_store.multipart_uploads
+
+
+def test_multipart_upload_reports_pdf_size_limit_before_creating_storage_session(
+    rbac: RbacFixture, fake_object_store: FakeObject
+) -> None:
+    response = start_upload_session(
+        rbac,
+        b"valid pdf metadata",
+        name="large-report.pdf",
+        mime_type="application/pdf",
+        file_size=rbac.auth.settings.document_max_upload_bytes + 1,
+    )
+
+    assert response.status_code == 413, response.text
+    assert response.json()["error"]["code"] == "PAYLOAD_TOO_LARGE"
+    assert response.json()["error"]["message"] == "文档大小超出限制"
     assert not fake_object_store.multipart_uploads
 
 

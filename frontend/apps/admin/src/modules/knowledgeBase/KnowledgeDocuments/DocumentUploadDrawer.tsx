@@ -62,9 +62,10 @@ export function DocumentUploadDrawer({
         })
         .catch((error: unknown) => {
           if (!controller.signal.aborted) {
-            options.onError?.(
-              error instanceof Error ? error : new Error('文档上传失败'),
-            );
+            const uploadError =
+              error instanceof Error ? error : new Error('文档上传失败');
+            options.onError?.(uploadError);
+            message.error(uploadError.message);
           }
         })
         .finally(() => untrackUpload(controller));

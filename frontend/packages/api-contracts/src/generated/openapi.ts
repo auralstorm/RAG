@@ -4310,7 +4310,7 @@ export interface operations {
           readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
         };
       };
-      /** @description 请求内容超过允许大小 */
+      /** @description 文档大小超出限制 */
       readonly 413: {
         headers: {
           readonly [name: string]: unknown;
@@ -4619,7 +4619,7 @@ export interface operations {
           readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
         };
       };
-      /** @description 请求内容超过允许大小 */
+      /** @description 文档大小超出限制 */
       readonly 413: {
         headers: {
           readonly [name: string]: unknown;
@@ -5086,7 +5086,7 @@ export interface operations {
           readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
         };
       };
-      /** @description 请求内容超过允许大小 */
+      /** @description 文档大小超出限制 */
       readonly 413: {
         headers: {
           readonly [name: string]: unknown;
@@ -5254,7 +5254,7 @@ export interface operations {
           readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
         };
       };
-      /** @description 请求内容超过允许大小 */
+      /** @description 文档大小超出限制 */
       readonly 413: {
         headers: {
           readonly [name: string]: unknown;
@@ -5419,7 +5419,7 @@ export interface operations {
           readonly 'application/json': components['schemas']['ApiErrorEnvelope'];
         };
       };
-      /** @description 请求内容超过允许大小 */
+      /** @description 文档大小超出限制 */
       readonly 413: {
         headers: {
           readonly [name: string]: unknown;

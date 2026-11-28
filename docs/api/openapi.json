@@ -6765,7 +6765,7 @@
                 }
               }
             },
-            "description": "请求内容超过允许大小"
+            "description": "文档大小超出限制"
           },
           "415": {
             "content": {
@@ -7144,7 +7144,7 @@
                 }
               }
             },
-            "description": "请求内容超过允许大小"
+            "description": "文档大小超出限制"
           },
           "415": {
             "content": {
@@ -7753,7 +7753,7 @@
                 }
               }
             },
-            "description": "请求内容超过允许大小"
+            "description": "文档大小超出限制"
           },
           "415": {
             "content": {
@@ -7996,7 +7996,7 @@
                 }
               }
             },
-            "description": "请求内容超过允许大小"
+            "description": "文档大小超出限制"
           },
           "415": {
             "content": {
@@ -8219,7 +8219,7 @@
                 }
               }
             },
-            "description": "请求内容超过允许大小"
+            "description": "文档大小超出限制"
           },
           "415": {
             "content": {
