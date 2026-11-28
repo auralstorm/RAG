@@ -14,7 +14,7 @@ import pytest
 from app.adapters.postgres import postgres_conninfo
 from app.core import documents as document_core
 from app.core.config import Settings
-from app.modules.ingestion.domain.contracts import IngestionFailure, IngestionJobClaim
+from app.modules.ingestion.domain.contracts import IngestionFailure, IngestionJobClaim, IngestionProgress
 from app.modules.ingestion.infrastructure.dispatch import IngestionDispatchRepository
 from app.workers.celery_app import broker_url, celery_app
 from celery.contrib.testing.worker import start_worker
@@ -100,6 +100,11 @@ def test_worker_claim_is_fenced_and_retry_adds_one_durable_generation(
             "SELECT status FROM document_versions WHERE id=(SELECT document_version_id FROM ingestion_jobs WHERE id=%s)",
             (first_message.job_id,),
         ).fetchone() == ("PARSING",)
+    progress = IngestionProgress(completed_units=1, total_units=3)
+    assert repository.record_progress(first_claim, progress)
+    assert repository.record_progress(first_claim, progress)
+    with pytest.raises(ValueError, match="cannot move backwards"):
+        repository.record_progress(first_claim, IngestionProgress(completed_units=0, total_units=3))
     assert repository.claim_job(first_message.job_id, 0, lease_seconds=60) is None
     assert repository.heartbeat(first_claim, lease_seconds=60)
 
@@ -111,6 +116,7 @@ def test_worker_claim_is_fenced_and_retry_adds_one_durable_generation(
             (first_message.job_id,),
         )
     assert not repository.heartbeat(first_claim, lease_seconds=60)
+    assert not repository.record_progress(first_claim, IngestionProgress(completed_units=2, total_units=3))
     assert (
         repository.fail_claim(
             first_claim,
@@ -170,6 +176,10 @@ def test_worker_claim_is_fenced_and_retry_adds_one_durable_generation(
             (first_message.job_id,),
         ).fetchone() == ("FAILED", 2, "SYNTHETIC_PERMANENT")
         assert connection.execute(
+            "SELECT progress_completed_units,progress_total_units FROM ingestion_jobs WHERE id=%s",
+            (first_message.job_id,),
+        ).fetchone() == (1, 3)
+        assert connection.execute(
             "SELECT status FROM document_versions WHERE id=(SELECT document_version_id FROM ingestion_jobs WHERE id=%s)",
             (first_message.job_id,),
         ).fetchone() == ("FAILED",)
@@ -182,12 +192,17 @@ def test_worker_claim_is_fenced_and_retry_adds_one_durable_generation(
             (first_message.job_id,),
         ).fetchall() == [
             (1, "STARTED"),
-            (2, "RETRY_SCHEDULED"),
-            (3, "STARTED"),
-            (4, "RETRY_SCHEDULED"),
-            (5, "STARTED"),
-            (6, "FAILED"),
+            (2, "PROGRESS"),
+            (3, "RETRY_SCHEDULED"),
+            (4, "STARTED"),
+            (5, "RETRY_SCHEDULED"),
+            (6, "STARTED"),
+            (7, "FAILED"),
         ]
+        assert connection.execute(
+            "SELECT progress_completed_units,progress_total_units FROM ingestion_job_events WHERE job_id=%s AND event_type='PROGRESS'",
+            (first_message.job_id,),
+        ).fetchone() == (1, 3)
 
 
 def test_lease_recovery_holds_the_job_lock_through_the_retry_transition(

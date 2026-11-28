@@ -77,7 +77,7 @@ const document: DocumentAdminView = {
     trace_id: 'c'.repeat(32),
     retry_count: 0,
     max_retries: 3,
-    progress: { schema_version: '1.0', completed_units: 1, total_units: 2 },
+    progress: { schema_version: '1.0', completed_units: 0, total_units: null },
     failure: null,
     created_at: '2026-11-27T00:00:00Z',
     updated_at: '2026-11-27T00:00:01Z',
@@ -267,6 +267,7 @@ it('refreshes active jobs and shows terminal failure and retry details', async (
       ...document.ingestion_job,
       status: 'FAILED',
       retry_count: 2,
+      progress: { schema_version: '1.0', completed_units: 4, total_units: 10 },
       failure: {
         schema_version: '1.0',
         code: 'PARSER_FAILED',
@@ -310,6 +311,7 @@ it('refreshes active jobs and shows terminal failure and retry details', async (
   expect(businessClient.documents.list).toHaveBeenCalledTimes(2);
   expect(screen.getAllByText('处理失败')).toHaveLength(2);
   expect(screen.getByText('已重试 2/3 次')).toBeInTheDocument();
+  expect(screen.getByText('已处理 4/10')).toBeInTheDocument();
   expect(screen.getByText('无法读取文档内容')).toBeInTheDocument();
 
   await act(async () => {

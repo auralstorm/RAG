@@ -309,11 +309,22 @@ function KnowledgeDocumentList({
             job.status === 'RUNNING'
               ? `${INGESTION_STAGE[job.stage]}中`
               : status.label;
+          const progressLabel =
+            job.progress.total_units !== null && job.progress.total_units > 0
+              ? `已处理 ${job.progress.completed_units}/${job.progress.total_units}`
+              : job.progress.completed_units > 0
+                ? `已处理 ${job.progress.completed_units} 项`
+                : null;
           return (
             <Space orientation="vertical" size={0}>
               <Tag color={status.color} title={job.failure?.message}>
                 {label}
               </Tag>
+              {progressLabel ? (
+                <Typography.Text type="secondary">
+                  {progressLabel}
+                </Typography.Text>
+              ) : null}
               {job.retry_count > 0 ? (
                 <Typography.Text type="secondary">
                   已重试 {job.retry_count}/{job.max_retries} 次

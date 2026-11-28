@@ -10,7 +10,14 @@ from psycopg.rows import DictRow, dict_row
 from app.adapters.postgres import postgres_conninfo
 from app.core.config import Settings
 from app.modules.documents.domain.contracts import DocumentVersion, DocumentVersionStatus
-from app.modules.ingestion.domain.contracts import IngestionFailure, IngestionJobClaim, IngestionJobType, IngestionStage
+from app.modules.ingestion.domain.contracts import (
+    IngestionEventType,
+    IngestionFailure,
+    IngestionJobClaim,
+    IngestionJobType,
+    IngestionProgress,
+    IngestionStage,
+)
 from app.modules.ingestion.domain.lifecycle import VERSION_TRANSITIONS, advance_document_version
 
 type QueueName = Literal["ingestion", "evaluation", "cleanup"]
@@ -169,7 +176,13 @@ class IngestionDispatchRepository:
             ).fetchone()
             if row is None:
                 return None
-            self._append_event(connection, job_id, str(row["stage"]), "STARTED", int(generation) + 1)
+            self._append_event(
+                connection,
+                job_id,
+                IngestionStage(str(row["stage"])),
+                IngestionEventType.STARTED,
+                int(generation) + 1,
+            )
             return IngestionJobClaim(
                 id=UUID(str(row["id"])),
                 generation=int(row["retry_count"]),
@@ -191,6 +204,46 @@ class IngestionDispatchRepository:
                 (lease_seconds, job.id, job.lease_token),
             )
             return cursor.rowcount == 1
+
+    def record_progress(self, job: IngestionJobClaim, progress: IngestionProgress) -> bool:
+        """Persist measured progress only while this generation owns an active lease."""
+        with _connect_dict(self.conninfo) as connection, connection.transaction():
+            row = connection.execute(
+                """SELECT stage,retry_count,progress_completed_units,progress_total_units
+                   FROM ingestion_jobs
+                   WHERE id=%s AND status='RUNNING' AND retry_count=%s
+                     AND lease_token=%s AND lease_expires_at>clock_timestamp()
+                   FOR UPDATE""",
+                (job.id, job.generation, job.lease_token),
+            ).fetchone()
+            if row is None:
+                return False
+
+            previous_completed = int(row["progress_completed_units"])
+            previous_total = row["progress_total_units"]
+            if progress.completed_units < previous_completed:
+                raise ValueError("Ingestion progress cannot move backwards within an attempt")
+            if previous_total is not None and progress.total_units is None:
+                raise ValueError("Known ingestion progress totals cannot become unknown")
+            if progress.completed_units == previous_completed and progress.total_units == previous_total:
+                return True
+
+            connection.execute(
+                """UPDATE ingestion_jobs
+                   SET progress_completed_units=%s,progress_total_units=%s,
+                       updated_at=GREATEST(clock_timestamp(),updated_at)
+                   WHERE id=%s""",
+                (progress.completed_units, progress.total_units, job.id),
+            )
+            self._append_event(
+                connection,
+                job.id,
+                IngestionStage(str(row["stage"])),
+                IngestionEventType.PROGRESS,
+                int(row["retry_count"]) + 1,
+                progress=progress,
+            )
+            return True
 
     def fail_claim(self, job: IngestionJobClaim, failure: IngestionFailure) -> Literal["RETRIED", "FAILED", "STALE"]:
         """Persist a failure only while the worker still owns an active lease."""
@@ -399,16 +452,34 @@ class IngestionDispatchRepository:
             cls._transition_document_version(connection, version, DocumentVersionStatus.FAILED)
 
     @staticmethod
-    def _append_event(connection: Connection[DictRow], job_id: UUID, stage: str, event_type: str, attempt: int) -> None:
+    def _append_event(
+        connection: Connection[DictRow],
+        job_id: UUID,
+        stage: IngestionStage,
+        event_type: IngestionEventType,
+        attempt: int,
+        *,
+        progress: IngestionProgress | None = None,
+    ) -> None:
         sequence_row = connection.execute(
             "SELECT COALESCE(max(sequence_no),0)+1 AS sequence_no FROM ingestion_job_events WHERE job_id=%s",
             (job_id,),
         ).fetchone()
         sequence_no = int(sequence_row["sequence_no"]) if sequence_row is not None else 1
         connection.execute(
-            """INSERT INTO ingestion_job_events(id,job_id,sequence_no,stage,event_type,attempt)
-               VALUES(%s,%s,%s,%s,%s,%s)""",
-            (uuid4(), job_id, sequence_no, stage, event_type, attempt),
+            """INSERT INTO ingestion_job_events(id,job_id,sequence_no,stage,event_type,attempt,
+                   progress_completed_units,progress_total_units)
+               VALUES(%s,%s,%s,%s,%s,%s,%s,%s)""",
+            (
+                uuid4(),
+                job_id,
+                sequence_no,
+                stage.value,
+                event_type.value,
+                attempt,
+                progress.completed_units if progress is not None else None,
+                progress.total_units if progress is not None else None,
+            ),
         )
 
     @classmethod
