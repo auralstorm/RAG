@@ -290,9 +290,10 @@ export function KnowledgeBasePermissions({
       width: 120,
       render: (_value, row) =>
         canManageAcl &&
+        !row.builtIn &&
         (row.principalType === 'USER' || row.principalType === 'ROLE') ? (
           <Button type="link" disabled={busy} onClick={() => openDrawer(row)}>
-            {row.builtIn ? '配置 Chat 检索' : '添加授权'}
+            添加授权
           </Button>
         ) : null,
     },

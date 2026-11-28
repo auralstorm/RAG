@@ -1,6 +1,12 @@
 import '@testing-library/jest-dom/vitest';
 import { QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import { App as AntdApp, ConfigProvider } from 'antd';
 import { type ReactNode } from 'react';
 import { createMemoryRouter, RouterProvider } from 'react-router';
@@ -259,7 +265,7 @@ it('opens the grant drawer and keeps combined scope unavailable until the batch 
   expect(screen.getByRole('button', { name: '确认授权' })).toBeEnabled();
 });
 
-it('locks the built-in Super Admin scope to Admin management and only opens Chat configuration', async () => {
+it('shows the built-in Super Admin as global Admin manager with no change action', async () => {
   businessClient.knowledgeAccess.grants.mockResolvedValue([]);
   renderWithSession(<KnowledgeBasePermissions knowledgeBaseId={kb.id} />, [
     'kb.read',
@@ -268,13 +274,11 @@ it('locks the built-in Super Admin scope to Admin management and only opens Chat
     'role.read',
   ]);
 
-  fireEvent.click(
-    await screen.findByRole('button', { name: '配置 Chat 检索' }),
-  );
-
-  expect(await screen.findByRole('dialog')).toBeVisible();
-  expect(screen.getByRole('radio', { name: 'Chat 检索' })).toBeInTheDocument();
-  expect(
-    screen.queryByRole('radio', { name: 'Admin 管理' }),
-  ).not.toBeInTheDocument();
+  const superAdmin = await screen.findByText('超级管理员');
+  const row = superAdmin.closest('tr');
+  expect(row).not.toBeNull();
+  if (!row) return;
+  expect(within(row).getByText('内置')).toBeInTheDocument();
+  expect(within(row).getByText('管理')).toBeInTheDocument();
+  expect(within(row).queryByRole('button')).not.toBeInTheDocument();
 });
