@@ -63,7 +63,7 @@ def test_multipart_operations_use_public_s3_api() -> None:
             query = parse_qs(urlsplit(presigned_url).query)
             assert query["uploadId"] == [upload_id]
             assert query["partNumber"] == ["1"]
-            adapter.complete_multipart_upload("documents", "kb/object.txt", upload_id, [(1, '"part-etag"')])
+            adapter.complete_multipart_upload("documents", "kb/object.txt", upload_id, [(1, "part-etag")])
             adapter.abort_multipart_upload("documents", "kb/object.txt", upload_id)
             stubber.assert_no_pending_responses()
     finally:

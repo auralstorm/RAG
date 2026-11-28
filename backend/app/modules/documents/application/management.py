@@ -1049,7 +1049,10 @@ class DocumentService:
                 expected_uploaded = tuple(
                     (number, etag, size) for (number, etag), size in zip(parts, expected_sizes, strict=True)
                 )
-                if uploaded != expected_uploaded:
+                normalized_uploaded = tuple(
+                    (part_number, etag.strip().strip('"'), size) for part_number, etag, size in uploaded
+                )
+                if normalized_uploaded != expected_uploaded:
                     raise MultipartPartsIncomplete("Uploaded parts do not match the completion manifest")
                 try:
                     client.complete_multipart_upload(

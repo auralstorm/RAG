@@ -95,7 +95,13 @@ class S3MultipartObjectStore:
         parts: list[tuple[int, str]],
     ) -> None:
         multipart_upload: CompletedMultipartUploadTypeDef = {
-            "Parts": [{"PartNumber": part_number, "ETag": etag} for part_number, etag in parts]
+            "Parts": [
+                {
+                    "PartNumber": part_number,
+                    "ETag": etag if etag.startswith('"') and etag.endswith('"') else f'"{etag}"',
+                }
+                for part_number, etag in parts
+            ]
         }
         self.client.complete_multipart_upload(
             Bucket=bucket_name,

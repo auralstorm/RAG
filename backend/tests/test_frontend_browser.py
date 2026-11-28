@@ -20,6 +20,7 @@ from tests.test_auth_postgres import postgres_settings as postgres_settings
 from tests.test_rbac_postgres import RbacFixture
 from tests.test_rbac_postgres import rbac as rbac
 
+from scripts.infrastructure import compose, initialize_storage
 from scripts.initialize_provider_secrets import initialize as initialize_provider_secrets
 
 pytestmark = [pytest.mark.infrastructure, pytest.mark.frontend_e2e]
@@ -73,6 +74,8 @@ def test_admin_production_browser(rbac: RbacFixture, tmp_path: Path) -> None:
             "provider_secrets_config_ref": secret_keys,
         }
     )
+    compose("test", "up", "--detach", "--wait", "rustfs")
+    initialize_storage(settings)
     with Connection.connect(postgres_conninfo(settings)) as connection:
         connection.execute("DELETE FROM kb_resource_grants WHERE purpose='chat'")
     server = uvicorn.Server(
@@ -124,6 +127,8 @@ def test_admin_production_browser(rbac: RbacFixture, tmp_path: Path) -> None:
                 **os.environ,
                 "ENTERPRISE_RAG_E2E_CHAT_ORIGIN": chat_origin,
                 "ENTERPRISE_RAG_E2E_ADMIN_ORIGIN": admin_origin,
+                "ENTERPRISE_RAG_E2E_KB_ID": str(rbac.kb_a),
+                "ENTERPRISE_RAG_E2E_STORAGE_ORIGIN": f"http://{settings.object_storage_endpoint}",
             },
             check=True,
             timeout=300,
