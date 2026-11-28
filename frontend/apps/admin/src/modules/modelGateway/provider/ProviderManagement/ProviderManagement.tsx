@@ -12,8 +12,8 @@ import {
 
 import type { ProviderAdminView } from '@enterprise-rag/api-client';
 
-import { ProviderEditor } from './ProviderEditor';
-import { useProviderManagement } from './useProviderManagement';
+import { ProviderEditor } from '../ProviderEditor';
+import { useProviderManagement } from '../useProviderManagement';
 
 interface ProviderSearch {
   readonly name?: string;

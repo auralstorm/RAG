@@ -1,9 +1,9 @@
-export { PROVIDER_PAGE } from './providerMeta';
-export { ProviderManagement } from './ProviderManagement';
-export { ProviderEditor } from './ProviderEditor';
-export { useProviderManagement } from './useProviderManagement';
-export type { ProviderFormValues } from './useProviderManagement';
-export { ModelManagement } from './ModelManagement';
-export { ModelEditor } from './ModelEditor';
-export { useModelManagement } from './useModelManagement';
-export type { ModelFormValues } from './useModelManagement';
+export { PROVIDER_PAGE } from './provider/providerMeta';
+export { ProviderManagement } from './provider/ProviderManagement';
+export { ProviderEditor } from './provider/ProviderEditor';
+export { useProviderManagement } from './provider/useProviderManagement';
+export type { ProviderFormValues } from './provider/useProviderManagement';
+export { ModelManagement } from './model/ModelManagement';
+export { ModelEditor } from './model/ModelEditor';
+export { useModelManagement } from './model/useModelManagement';
+export type { ModelFormValues } from './model/useModelManagement';

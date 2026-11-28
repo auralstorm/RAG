@@ -14,9 +14,9 @@ import {
 
 import type { ModelAdminView } from '@enterprise-rag/api-client';
 
-import { ModelEditor } from './ModelEditor';
-import { MODEL_CAPABILITY_LABELS } from './modelMeta';
-import { useModelManagement } from './useModelManagement';
+import { ModelEditor } from '../ModelEditor';
+import { MODEL_CAPABILITY_LABELS } from '../modelMeta';
+import { useModelManagement } from '../useModelManagement';
 
 export function ModelManagement() {
   const management = useModelManagement();

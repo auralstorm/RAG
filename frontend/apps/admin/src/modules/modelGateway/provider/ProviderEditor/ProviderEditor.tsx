@@ -13,8 +13,9 @@ import {
 
 import type { ProviderAdminView } from '@enterprise-rag/api-client';
 
-import styles from './provider.module.css';
-import type { ProviderFormValues } from './useProviderManagement';
+import type { ProviderFormValues } from '../useProviderManagement';
+
+import styles from './providerEditor.module.css';
 
 export function ProviderEditor({
   provider,

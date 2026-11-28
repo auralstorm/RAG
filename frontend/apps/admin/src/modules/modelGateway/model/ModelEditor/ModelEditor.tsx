@@ -19,9 +19,10 @@ import type {
   ProviderAdminView,
 } from '@enterprise-rag/api-client';
 
-import styles from './model.module.css';
-import { MODEL_TYPE_OPTIONS, modelTypeFor, type ModelType } from './modelMeta';
-import type { ModelFormValues } from './useModelManagement';
+import { MODEL_TYPE_OPTIONS, modelTypeFor, type ModelType } from '../modelMeta';
+import type { ModelFormValues } from '../useModelManagement';
+
+import styles from './modelEditor.module.css';
 
 interface ModelEditorProps {
   readonly model?: ModelAdminView | undefined;
