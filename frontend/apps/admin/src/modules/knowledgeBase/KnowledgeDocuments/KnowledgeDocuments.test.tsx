@@ -179,7 +179,13 @@ it('uploads a selected file and reloads persisted documents after success', asyn
     MANAGE_PERMISSIONS,
   );
   await screen.findByText('员工手册.md');
-  const input = view.container.querySelector('input[type="file"]');
+  fireEvent.click(screen.getByRole('button', { name: /上传文档/ }));
+  expect(
+    await screen.findByText('点击或拖拽文件到此处上传'),
+  ).toBeInTheDocument();
+  const input = view.baseElement.querySelector(
+    '.ant-drawer input[type="file"]',
+  );
   if (!input) throw new Error('Upload file input is missing');
   const file = new File(['# guide'], '员工手册.md', { type: 'text/markdown' });
   fireEvent.change(input, { target: { files: [file] } });
@@ -190,6 +196,9 @@ it('uploads a selected file and reloads persisted documents after success', asyn
       expect.any(AbortSignal),
     ),
   );
+  expect(
+    view.baseElement.querySelector('.ant-upload-drag'),
+  ).toBeInTheDocument();
   expect(
     await screen.findByText('文档已上传，待处理任务已创建'),
   ).toBeInTheDocument();
@@ -208,8 +217,7 @@ it('uploads a replacement as a new version using the current version preconditio
     MANAGE_PERMISSIONS,
   );
   await screen.findByText('员工手册.md');
-  const inputs = view.container.querySelectorAll('input[type="file"]');
-  const input = inputs[1];
+  const input = view.container.querySelector('input[type="file"]');
   if (!(input instanceof HTMLInputElement))
     throw new Error('Version upload input is missing');
   const file = new File(['# updated guide'], '员工手册-v2.md', {
@@ -270,7 +278,11 @@ it('aborts uploads and hides documents immediately after permissions are revoked
     MANAGE_PERMISSIONS,
   );
   await screen.findByText('员工手册.md');
-  const input = view.container.querySelector('input[type="file"]');
+  fireEvent.click(screen.getByRole('button', { name: /上传文档/ }));
+  await screen.findByText('点击或拖拽文件到此处上传');
+  const input = view.baseElement.querySelector(
+    '.ant-drawer input[type="file"]',
+  );
   if (!input) throw new Error('Upload file input is missing');
   fireEvent.change(input, {
     target: { files: [new File(['# guide'], 'guide.md')] },

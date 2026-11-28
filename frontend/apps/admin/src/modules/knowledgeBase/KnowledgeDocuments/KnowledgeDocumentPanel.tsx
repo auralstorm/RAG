@@ -12,7 +12,7 @@ import {
   type TableProps,
   type UploadProps,
 } from 'antd';
-import { useCallback, useMemo } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 
 import type { DocumentAdminView } from '@enterprise-rag/api-client';
 
@@ -25,6 +25,8 @@ import {
 } from '../documentsMeta';
 import { useKnowledgeDocuments } from '../useKnowledgeDocuments';
 
+import { DocumentUploadDrawer } from './DocumentUploadDrawer';
+
 interface KnowledgeDocumentPanelProps {
   readonly knowledgeBaseId: string;
   readonly uploadsAllowed: boolean;
@@ -35,6 +37,7 @@ export function KnowledgeDocumentPanel({
   uploadsAllowed,
 }: KnowledgeDocumentPanelProps) {
   const { message } = AntdApp.useApp();
+  const [isUploadDrawerOpen, setIsUploadDrawerOpen] = useState(false);
   const {
     items,
     total,
@@ -48,39 +51,6 @@ export function KnowledgeDocumentPanel({
     uploadDocument,
     uploadVersion,
   } = useKnowledgeDocuments(knowledgeBaseId, uploadsAllowed);
-
-  const customRequest = useCallback<NonNullable<UploadProps['customRequest']>>(
-    (options) => {
-      const file = options.file;
-      if (!(file instanceof File)) {
-        options.onError?.(new Error('请选择有效文件'));
-        return;
-      }
-      const controller = new AbortController();
-      trackUpload(controller);
-      void uploadDocument(file, controller.signal)
-        .then((result) => {
-          if (controller.signal.aborted) return;
-          options.onSuccess?.(result);
-          message.success(
-            result.duplicate
-              ? '文件已存在，未重复创建入库任务'
-              : '文档已上传，待处理任务已创建',
-          );
-          refresh(1);
-        })
-        .catch((error: unknown) => {
-          if (!controller.signal.aborted) {
-            options.onError?.(
-              error instanceof Error ? error : new Error('文档上传失败'),
-            );
-          }
-        })
-        .finally(() => untrackUpload(controller));
-      return { abort: () => controller.abort() };
-    },
-    [message, refresh, trackUpload, untrackUpload, uploadDocument],
-  );
 
   const versionCustomRequest = useCallback(
     (
@@ -262,21 +232,26 @@ export function KnowledgeDocumentPanel({
         type="info"
         showIcon
         title="上传说明"
-        description="支持 Markdown、PDF、DOCX。上传后可查看文件和待处理任务；自动入库与安全扫描尚未启用，文件暂不可用于问答。"
+        description="支持 Markdown、PDF、DOCX。上传后会创建入库任务，可在文档列表查看处理进度。"
         action={
           canUpload ? (
-            <Upload
-              accept=".md,.markdown,.pdf,.docx"
-              multiple
-              showUploadList
-              customRequest={customRequest}
+            <Button
+              type="primary"
+              icon={<UploadOutlined />}
+              onClick={() => setIsUploadDrawerOpen(true)}
             >
-              <Button type="primary" icon={<UploadOutlined />}>
-                上传文档
-              </Button>
-            </Upload>
+              上传文档
+            </Button>
           ) : undefined
         }
+      />
+      <DocumentUploadDrawer
+        open={isUploadDrawerOpen}
+        onClose={() => setIsUploadDrawerOpen(false)}
+        onUploaded={() => refresh(1)}
+        trackUpload={trackUpload}
+        untrackUpload={untrackUpload}
+        uploadDocument={uploadDocument}
       />
       {items.length === 0 ? (
         <Empty description="暂无文档" />
