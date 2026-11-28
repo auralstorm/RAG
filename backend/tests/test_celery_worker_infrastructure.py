@@ -14,7 +14,15 @@ import pytest
 from app.adapters.postgres import postgres_conninfo
 from app.core import documents as document_core
 from app.core.config import Settings
-from app.modules.ingestion.domain.contracts import IngestionFailure, IngestionJobClaim, IngestionProgress
+from app.modules.documents.domain.contracts import DocumentVersionRef
+from app.modules.ingestion.domain.contracts import (
+    IngestionFailure,
+    IngestionJobClaim,
+    IngestionJobType,
+    IngestionProgress,
+    IngestionStage,
+    ingestion_job_key,
+)
 from app.modules.ingestion.infrastructure.dispatch import IngestionDispatchRepository
 from app.workers.celery_app import broker_url, celery_app
 from celery.contrib.testing.worker import start_worker
@@ -203,6 +211,97 @@ def test_worker_claim_is_fenced_and_retry_adds_one_durable_generation(
             "SELECT progress_completed_units,progress_total_units FROM ingestion_job_events WHERE job_id=%s AND event_type='PROGRESS'",
             (first_message.job_id,),
         ).fetchone() == (1, 3)
+
+
+def test_worker_advances_stages_and_version_facts_in_one_transaction(
+    rbac: RbacFixture,
+    memory_object_store: MemoryObjectStore,
+) -> None:
+    job_id = upload(rbac)
+    document_response = rbac.admin.get(f"{BASE}/{rbac.kb_a}/documents?page=1&page_size=20")
+    assert document_response.status_code == 200, document_response.text
+    item = document_response.json()["items"][0]
+    version_ref = DocumentVersionRef.model_validate(
+        {
+            key: item["version"][key]
+            for key in ("schema_version", "document_version_id", "document_id", "kb_id", "document_version")
+        }
+    )
+    key = ingestion_job_key(
+        version_ref,
+        item["version"]["pipeline_version"],
+        IngestionJobType.INGEST,
+        IngestionStage.CHUNKING,
+    )
+    with Connection.connect(postgres_conninfo(rbac.auth.settings)) as connection:
+        connection.execute(
+            "UPDATE ingestion_jobs SET terminal_stage='CHUNKING',idempotency_key=%s WHERE id=%s",
+            (key, job_id),
+        )
+
+    repository = IngestionDispatchRepository(rbac.auth.settings)
+    message = repository.claim_outbox(limit=10, lease_seconds=30)[0]
+    assert repository.mark_published(message)
+    claim = repository.claim_job(message.job_id, 0, lease_seconds=60)
+    assert claim is not None
+    with pytest.raises(ValueError, match="parser binding"):
+        repository.advance_stage(claim)
+
+    parsed = repository.advance_stage(claim, parser_name="test-parser", parser_version="1.0")
+    assert parsed is not None and not parsed.succeeded and parsed.next_claim is not None
+    assert parsed.next_claim.stage is IngestionStage.NORMALIZING
+
+    chunking = repository.advance_stage(parsed.next_claim, chunking_config_version="chunk-v1")
+    assert chunking is not None and not chunking.succeeded and chunking.next_claim is not None
+    assert chunking.next_claim.stage is IngestionStage.CHUNKING
+
+    assert (
+        repository.fail_claim(
+            chunking.next_claim,
+            IngestionFailure(
+                code="SYNTHETIC_TRANSIENT",
+                message="Synthetic retryable chunking failure",
+                retryable=True,
+                outcome_unknown=False,
+            ),
+        )
+        == "RETRIED"
+    )
+    retry_message = repository.claim_outbox(limit=10, lease_seconds=30)[0]
+    assert repository.mark_published(retry_message)
+    retried_claim = repository.claim_job(retry_message.job_id, retry_message.generation, lease_seconds=60)
+    assert retried_claim is not None and retried_claim.stage is IngestionStage.CHUNKING
+    with Connection.connect(postgres_conninfo(rbac.auth.settings)) as connection:
+        assert connection.execute(
+            "SELECT status FROM document_versions WHERE id=%s",
+            (version_ref.document_version_id,),
+        ).fetchone() == ("CHUNKING",)
+
+    completed = repository.advance_stage(retried_claim)
+    assert completed is not None and completed.succeeded and completed.next_claim is None
+    assert repository.advance_stage(claim) is None
+
+    with Connection.connect(postgres_conninfo(rbac.auth.settings)) as connection:
+        assert connection.execute(
+            "SELECT status,stage,lease_token,lease_expires_at FROM ingestion_jobs WHERE id=%s",
+            (job_id,),
+        ).fetchone() == ("SUCCEEDED", "CHUNKING", None, None)
+        assert connection.execute(
+            "SELECT status,parser_name,parser_version,chunking_config_version FROM document_versions WHERE id=%s",
+            (version_ref.document_version_id,),
+        ).fetchone() == ("CHUNKING", "test-parser", "1.0", "chunk-v1")
+        assert connection.execute(
+            "SELECT sequence_no,stage,event_type FROM ingestion_job_events WHERE job_id=%s ORDER BY sequence_no",
+            (job_id,),
+        ).fetchall() == [
+            (1, "PARSING", "STARTED"),
+            (2, "PARSING", "STAGE_SUCCEEDED"),
+            (3, "NORMALIZING", "STAGE_SUCCEEDED"),
+            (4, "CHUNKING", "RETRY_SCHEDULED"),
+            (5, "CHUNKING", "STARTED"),
+            (6, "CHUNKING", "STAGE_SUCCEEDED"),
+            (7, "CHUNKING", "SUCCEEDED"),
+        ]
 
 
 def test_lease_recovery_holds_the_job_lock_through_the_retry_transition(

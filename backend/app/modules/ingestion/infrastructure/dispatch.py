@@ -40,6 +40,14 @@ class OutboxMessage:
     publish_attempts: int
 
 
+@dataclass(frozen=True, slots=True)
+class IngestionStageAdvance:
+    """Result of completing one fenced stage; absent claim means the job succeeded."""
+
+    next_claim: IngestionJobClaim | None
+    succeeded: bool
+
+
 class IngestionDispatchRepository:
     """Own the SQL transitions that fence duplicate messages and recover lost workers."""
 
@@ -245,6 +253,161 @@ class IngestionDispatchRepository:
             )
             return True
 
+    def advance_stage(
+        self,
+        job: IngestionJobClaim,
+        *,
+        parser_name: str | None = None,
+        parser_version: str | None = None,
+        chunking_config_version: str | None = None,
+    ) -> IngestionStageAdvance | None:
+        """Complete the claimed stage, advance its version/job facts and append events atomically.
+
+        Only active non-delete stages through VALIDATING are handled here. Publishing
+        and deletion require their own external confirmation facts before completion.
+        A stale generation returns None without changing state.
+        """
+        with _connect_dict(self.conninfo) as connection, connection.transaction():
+            row = connection.execute(
+                """SELECT retry_count,stage,terminal_stage,job_type,document_version_id,
+                          pipeline_version,idempotency_key,progress_completed_units,progress_total_units
+                   FROM ingestion_jobs
+                   WHERE id=%s AND status='RUNNING' AND retry_count=%s
+                     AND lease_token=%s AND lease_expires_at>clock_timestamp()
+                   FOR UPDATE""",
+                (job.id, job.generation, job.lease_token),
+            ).fetchone()
+            if row is None:
+                return None
+
+            current_stage = IngestionStage(str(row["stage"]))
+            terminal_stage = IngestionStage(str(row["terminal_stage"]))
+            job_type = IngestionJobType(str(row["job_type"]))
+            if (
+                current_stage is not job.stage
+                or job_type is not job.job_type
+                or str(row["pipeline_version"]) != job.pipeline_version
+                or str(row["idempotency_key"]).strip() != job.idempotency_key
+            ):
+                return None
+            if job_type is IngestionJobType.DELETE or current_stage in {
+                IngestionStage.PUBLISHING,
+                IngestionStage.DELETING,
+            }:
+                raise ValueError("Publishing and deletion require their own confirmation workflow")
+            if (parser_name is None) != (parser_version is None):
+                raise ValueError("Parser name and version must be supplied together")
+            if current_stage is IngestionStage.PARSING and (parser_name is None or parser_version is None):
+                raise ValueError("Completing parsing requires the parser binding")
+            if current_stage is not IngestionStage.PARSING and (parser_name is not None or parser_version is not None):
+                raise ValueError("Parser binding can only be recorded when parsing completes")
+
+            next_stage = None
+            if current_stage is not terminal_stage:
+                stages = tuple(IngestionStage)
+                next_stage = stages[stages.index(current_stage) + 1]
+                if next_stage is IngestionStage.PUBLISHING:
+                    raise ValueError("Publishing requires the publication confirmation workflow")
+                if next_stage is IngestionStage.DELETING:
+                    raise ValueError("Deletion requires verified cleanup evidence")
+            if next_stage is IngestionStage.CHUNKING:
+                if chunking_config_version is None:
+                    raise ValueError("Chunking requires its pinned configuration version")
+            elif chunking_config_version is not None:
+                raise ValueError("Chunking configuration can only be recorded before chunking")
+
+            version = self._read_document_version(connection, UUID(str(row["document_version_id"])))
+            target_status = self._version_status_after_stage(current_stage, next_stage)
+            self._transition_document_version(
+                connection,
+                version,
+                target_status,
+                parser_name=parser_name,
+                parser_version=parser_version,
+                chunking_config_version=chunking_config_version,
+            )
+
+            attempt = int(row["retry_count"]) + 1
+            progress = IngestionProgress(
+                completed_units=int(row["progress_completed_units"]),
+                total_units=row["progress_total_units"],
+            )
+            self._append_event(
+                connection,
+                job.id,
+                current_stage,
+                IngestionEventType.STAGE_SUCCEEDED,
+                attempt,
+                progress=progress,
+            )
+            succeeded = next_stage is None
+            persisted_stage = current_stage if succeeded else next_stage
+            connection.execute(
+                """UPDATE ingestion_jobs
+                   SET stage=%s,status=%s,
+                       lease_token=CASE WHEN %s THEN NULL ELSE lease_token END,
+                       lease_expires_at=CASE WHEN %s THEN NULL ELSE lease_expires_at END,
+                       finished_at=CASE WHEN %s THEN GREATEST(statement_timestamp(),updated_at) ELSE NULL END,
+                       updated_at=GREATEST(statement_timestamp(),updated_at)
+                   WHERE id=%s""",
+                (
+                    persisted_stage.value,
+                    "SUCCEEDED" if succeeded else "RUNNING",
+                    succeeded,
+                    succeeded,
+                    succeeded,
+                    job.id,
+                ),
+            )
+            if succeeded:
+                self._append_event(
+                    connection,
+                    job.id,
+                    current_stage,
+                    IngestionEventType.SUCCEEDED,
+                    attempt,
+                    progress=progress,
+                )
+                return IngestionStageAdvance(next_claim=None, succeeded=True)
+
+            next_claim = IngestionJobClaim(
+                schema_version="1.0",
+                id=job.id,
+                generation=job.generation,
+                lease_token=job.lease_token,
+                stage=next_stage,
+                job_type=job_type,
+                pipeline_version=str(row["pipeline_version"]),
+                idempotency_key=str(row["idempotency_key"]).strip(),
+            )
+            return IngestionStageAdvance(next_claim=next_claim, succeeded=False)
+
+    @staticmethod
+    def _version_status_after_stage(
+        completed_stage: IngestionStage,
+        next_stage: IngestionStage | None,
+    ) -> DocumentVersionStatus:
+        """Translate worker stage progress into the coarser document-version lifecycle."""
+        if completed_stage is IngestionStage.PARSING:
+            return DocumentVersionStatus.PARSED
+        if next_stage is not None:
+            next_status = {
+                IngestionStage.NORMALIZING: DocumentVersionStatus.PARSED,
+                IngestionStage.CHUNKING: DocumentVersionStatus.CHUNKING,
+                IngestionStage.EMBEDDING: DocumentVersionStatus.EMBEDDING,
+                IngestionStage.INDEXING: DocumentVersionStatus.INDEXING,
+                IngestionStage.VALIDATING: DocumentVersionStatus.INDEXED,
+            }
+            return next_status[next_stage]
+        terminal_status = {
+            IngestionStage.NORMALIZING: DocumentVersionStatus.PARSED,
+            IngestionStage.CHUNKING: DocumentVersionStatus.CHUNKING,
+            IngestionStage.EMBEDDING: DocumentVersionStatus.EMBEDDING,
+            IngestionStage.INDEXING: DocumentVersionStatus.INDEXED,
+            IngestionStage.VALIDATING: DocumentVersionStatus.INDEXED,
+        }
+        return terminal_status[completed_stage]
+
     def fail_claim(self, job: IngestionJobClaim, failure: IngestionFailure) -> Literal["RETRIED", "FAILED", "STALE"]:
         """Persist a failure only while the worker still owns an active lease."""
         with _connect_dict(self.conninfo) as connection, connection.transaction():
@@ -410,6 +573,10 @@ class IngestionDispatchRepository:
         connection: Connection[DictRow],
         version: DocumentVersion,
         target: DocumentVersionStatus,
+        *,
+        parser_name: str | None = None,
+        parser_version: str | None = None,
+        chunking_config_version: str | None = None,
     ) -> DocumentVersion:
         """Apply the shared domain transition with a compare-and-set SQL write."""
         if version.status is target:
@@ -417,7 +584,14 @@ class IngestionDispatchRepository:
         transition_time = connection.execute("SELECT clock_timestamp() AS transition_at").fetchone()
         if transition_time is None:
             raise RuntimeError("Database transition clock is unavailable")
-        advanced = advance_document_version(version, target, now=transition_time["transition_at"])
+        advanced = advance_document_version(
+            version,
+            target,
+            now=transition_time["transition_at"],
+            parser_name=parser_name,
+            parser_version=parser_version,
+            chunking_config_version=chunking_config_version,
+        )
         cursor = connection.execute(
             """UPDATE document_versions
                SET status=%s,parser_name=%s,parser_version=%s,chunking_config_version=%s,updated_at=%s

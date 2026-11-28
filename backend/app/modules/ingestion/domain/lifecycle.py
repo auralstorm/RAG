@@ -81,6 +81,9 @@ def advance_document_version[VersionT: DocumentVersion](
     *,
     now: datetime,
     cleanup: VerifiedDeletionCleanup | None = None,
+    parser_name: str | None = None,
+    parser_version: str | None = None,
+    chunking_config_version: str | None = None,
 ) -> VersionT:
     """Validate one legal lifecycle transition and return its immutable successor.
 
@@ -98,6 +101,12 @@ def advance_document_version[VersionT: DocumentVersion](
         _time(cleanup.verified_at, version.updated_at)
         _time(at, cleanup.verified_at)
     data = {**version.model_dump(), "status": target, "updated_at": at}
+    if (parser_name is None) != (parser_version is None):
+        raise ValueError("Parser name and version must be recorded together")
+    if parser_name is not None and parser_version is not None:
+        data.update(parser_name=parser_name, parser_version=parser_version)
+    if chunking_config_version is not None:
+        data["chunking_config_version"] = chunking_config_version
     if version.status is DocumentVersionStatus.FAILED and target is DocumentVersionStatus.PARSING:
         data.update(parser_name=None, parser_version=None, chunking_config_version=None)
         if "parsed_artifact" in data:
